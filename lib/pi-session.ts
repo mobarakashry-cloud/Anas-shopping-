@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { dbConfigured, dbCreateSession, dbGetSession, dbDestroySession } from './db'
 
 const SECRET = process.env.SESSION_SECRET || ''
 function requireSecret() { if (process.env.NODE_ENV === 'production' && !SECRET) throw new Error('SESSION_SECRET is required in production') }
@@ -25,7 +26,7 @@ function sign(id: string) {
 }
 
 function unsign(signed: string) {
-  if (!SECRET) return signed
+  if (!SECRET) return process.env.NODE_ENV === 'production' ? null : signed
   const idx = signed.lastIndexOf('.')
   if (idx === -1) return null
   const id = signed.slice(0, idx)
@@ -45,6 +46,7 @@ function unsign(signed: string) {
 export async function createSession(payload: any, ttl = 60 * 60 * 24 * 7) {
   requireSecret()
   const id = crypto.randomBytes(16).toString('hex')
+  if (dbConfigured()) { await dbCreateSession(crypto.createHash('sha256').update(id).digest('hex'), payload, ttl); return sign(id) }
   if (redisClient) {
     try {
       await redisClient.set(`sess:${id}`, JSON.stringify(payload), 'EX', ttl)
@@ -60,6 +62,7 @@ export async function createSession(payload: any, ttl = 60 * 60 * 24 * 7) {
 export async function getSession(signedId: string) {
   const id = unsign(signedId)
   if (!id) return null
+  if (dbConfigured()) return dbGetSession(crypto.createHash('sha256').update(id).digest('hex'))
   if (redisClient) {
     try {
       const v = await redisClient.get(`sess:${id}`)
@@ -74,6 +77,7 @@ export async function getSession(signedId: string) {
 export async function destroySession(signedId: string) {
   const id = unsign(signedId)
   if (!id) return
+  if (dbConfigured()) { await dbDestroySession(crypto.createHash('sha256').update(id).digest('hex')); return }
   if (redisClient) {
     try {
       await redisClient.del(`sess:${id}`)

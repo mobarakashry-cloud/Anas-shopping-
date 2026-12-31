@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createSession } from '@/lib/pi-session'
+import { upsertUserRole } from '@/lib/db'
 
 export async function POST(req: Request) {
   try {
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
     }
 
     const user = parsedBody
+    user.role = await upsertUserRole(String(user.uid || user.id), user.username)
 
     // Create server-side session and set httpOnly session id cookie (do not store raw token)
     const sessionId = await createSession(user)

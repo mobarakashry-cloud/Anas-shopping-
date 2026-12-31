@@ -66,7 +66,9 @@ Local deploy scripts are provided in `scripts/` for convenience.
 This app includes Pi Network authentication integration. Set the following environment variables in production:
 
 - `SESSION_SECRET` — a strong secret used to HMAC-sign session IDs (required)
-- `REDIS_URL` — optional Redis connection string to persist sessions across instances (optional)
+- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` — server-only; sessions and user roles (including admin) live in the database
+- `REDIS_URL` — optional fallback when the database is not configured
+- Assign admin (owner only, after first sign-in): `node scripts/set-admin.mjs <pi_uid> admin`
 
 You can copy `.env.example` to `.env` and fill values before running.
 
