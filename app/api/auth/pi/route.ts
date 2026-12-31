@@ -11,14 +11,10 @@ export async function POST(req: Request) {
 
     // Allow mock tokens for local development/test environments.
     // Usage: send accessToken: "mock:username" to create a fake user.
-    if (String(accessToken).startsWith('mock:') && (process.env.NODE_ENV !== 'production' || process.env.ALLOW_MOCK_PI === '1')) {
+    if (String(accessToken).startsWith('mock:') && process.env.NODE_ENV !== 'production') {
       const name = String(accessToken).slice(5) || 'dev'
       const user: any = { id: `mock-${name}`, username: name }
 
-      // assign admin role for mock:admin in dev/test environments
-      if (String(name).toLowerCase() === 'admin') {
-        user.role = 'admin'
-      }
 
       const sessionId = await createSession(user)
       const maxAge = 60 * 60 * 24 * 7 // 7 days
