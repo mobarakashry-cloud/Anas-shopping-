@@ -7,16 +7,16 @@
           // Pi Network Configuration
           export const PI_NETWORK_CONFIG = {
             SDK_URL: "https://sdk.minepi.com/pi-sdk.js",
-            SANDBOX: false,
+            SANDBOX: true,
           } as const;
 
           // Backend Configuration
           export const BACKEND_CONFIG = {
-            BASE_URL: "https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com",
+            BASE_URL: "",
           } as const;
 
           // Backend URLs
           export const BACKEND_URLS = {
-            LOGIN: `${BACKEND_CONFIG.BASE_URL}/v1/login`,
+            LOGIN: "/api/auth/pi",
 
           } as const;
