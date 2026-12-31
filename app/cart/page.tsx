@@ -45,7 +45,6 @@ export default function CartPage() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-background pb-20 md:pb-0">
-      <Header />
 
       <main className="container mx-auto px-4 py-6 max-w-6xl">
         <h1 className="text-2xl md:text-3xl font-bold mb-6">سلة التسوق</h1>

@@ -1,14 +1,15 @@
 import crypto from 'crypto'
 
 const SECRET = process.env.SESSION_SECRET || ''
-if (process.env.NODE_ENV === 'production' && !SECRET) throw new Error('SESSION_SECRET is required in production')
+function requireSecret() { if (process.env.NODE_ENV === 'production' && !SECRET) throw new Error('SESSION_SECRET is required in production') }
 
 let redisClient: any = null
 if (process.env.REDIS_URL) {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const IORedis = require('ioredis')
-    redisClient = new IORedis(process.env.REDIS_URL)
+    redisClient = new IORedis(process.env.REDIS_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1, connectTimeout: 2000, retryStrategy: () => null })
+    redisClient.on('error', () => {})
   } catch (e) {
     // ioredis not installed; fallback to memory store
     redisClient = null
@@ -42,6 +43,7 @@ function unsign(signed: string) {
 }
 
 export async function createSession(payload: any, ttl = 60 * 60 * 24 * 7) {
+  requireSecret()
   const id = crypto.randomBytes(16).toString('hex')
   if (redisClient) {
     try {
@@ -61,7 +63,7 @@ export async function getSession(signedId: string) {
   if (redisClient) {
     try {
       const v = await redisClient.get(`sess:${id}`)
-      return v ? JSON.parse(v) : null
+      return v ? JSON.parse(v) : (memoryStore.get(id) || null)
     } catch (e) {
       return memoryStore.get(id) || null
     }
@@ -75,6 +77,7 @@ export async function destroySession(signedId: string) {
   if (redisClient) {
     try {
       await redisClient.del(`sess:${id}`)
+      memoryStore.delete(id)
       return
     } catch (e) {
       // fallback

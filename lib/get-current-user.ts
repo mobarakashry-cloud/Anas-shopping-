@@ -3,7 +3,7 @@ import { getSession } from './pi-session'
 
 export async function getCurrentUser() {
   try {
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const sid = cookieStore.get('pi_sid')?.value
     if (!sid) return null
     const session = await getSession(sid)

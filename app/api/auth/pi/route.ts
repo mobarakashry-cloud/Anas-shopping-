@@ -20,7 +20,7 @@ export async function POST(req: Request) {
       const maxAge = 60 * 60 * 24 * 7 // 7 days
       const hostHeader = req.headers.get('host') || ''
       const isLocalHost = hostHeader.includes('localhost') || hostHeader.includes('127.0.0.1')
-      const secureAttr = process.env.NODE_ENV === 'production' && !isLocalHost ? 'Secure; ' : ''
+      const secureAttr = (process.env.NODE_ENV as string) === 'production' && !isLocalHost ? 'Secure; ' : ''
       const cookie = `pi_sid=${sessionId}; Path=/; HttpOnly; SameSite=Lax; ${secureAttr}Max-Age=${maxAge}`
       return NextResponse.json({ ok: true, user }, { headers: { 'Set-Cookie': cookie } })
     }
@@ -63,7 +63,7 @@ export async function POST(req: Request) {
     const maxAge = 60 * 60 * 24 * 7 // 7 days
     const hostHeader = req.headers.get('host') || ''
     const isLocalHost = hostHeader.includes('localhost') || hostHeader.includes('127.0.0.1')
-    const secureAttr = process.env.NODE_ENV === 'production' && !isLocalHost ? 'Secure; ' : ''
+    const secureAttr = (process.env.NODE_ENV as string) === 'production' && !isLocalHost ? 'Secure; ' : ''
     const cookie = `pi_sid=${sessionId}; Path=/; HttpOnly; SameSite=Lax; ${secureAttr}Max-Age=${maxAge}`
 
     return NextResponse.json({ ok: true, user }, { headers: { 'Set-Cookie': cookie } })

@@ -44,7 +44,7 @@ export default function ProductDetailPage() {
     );
   }
 
-  const images = Array.isArray(product.images) && product.images.length > 0 ? product.images : [product.image || "/placeholder.svg"];
+  const images: string[] = [product.image || "/placeholder.svg"];
 
   return (
     <div dir={selectedLanguage === "ar" ? "rtl" : "ltr"} className="min-h-screen bg-background pb-20 md:pb-0">
