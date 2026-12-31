@@ -1,4 +1,6 @@
 -- Anas Shopping core schema (Testnet). Code only; apply via Supabase migrations by owner.
+-- DEPLOYMENT ORDER: apply this schema BEFORE deploying code that uses it,
+-- otherwise sign-in (users upsert) and sessions return 500.
 create extension if not exists pgcrypto;
 create table if not exists settings(key text primary key, value jsonb not null, updated_at timestamptz default now());
 insert into settings(key,value) values ('pi_consensus_usd','314159'::jsonb),('pi_only','true'::jsonb) on conflict(key) do nothing;

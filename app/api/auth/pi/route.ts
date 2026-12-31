@@ -58,10 +58,11 @@ export async function POST(req: Request) {
     }
 
     const user = parsedBody
-    user.role = await upsertUserRole(String(user.uid || user.id), user.username)
+    const dbUser = await upsertUserRole(String(user.uid || user.id), user.username)
+    user.role = dbUser.role
 
     // Create server-side session and set httpOnly session id cookie (do not store raw token)
-    const sessionId = await createSession(user)
+    const sessionId = await createSession(user, 60 * 60 * 24 * 7, dbUser.id)
     const maxAge = 60 * 60 * 24 * 7 // 7 days
     const hostHeader = req.headers.get('host') || ''
     const isLocalHost = hostHeader.includes('localhost') || hostHeader.includes('127.0.0.1')

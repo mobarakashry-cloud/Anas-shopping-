@@ -61,6 +61,8 @@ docker run -p 3000:3000 anas-shopping:latest
 
 Local deploy scripts are provided in `scripts/` for convenience.
 
+**Deployment order (important):** apply `db/schema.sql` in Supabase **before** deploying code that uses it. Sign-in calls `upsertUserRole` against the `users` table and sessions are stored in the `sessions` table; if the schema is not applied first, sign-in returns 500. Order: 1) apply `db/schema.sql`, 2) set `SESSION_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` in the deployment environment, 3) deploy the code. In production the app fails closed when Supabase is not configured — sessions never fall back to in-memory storage.
+
 ## Pi Authentication / Session
 
 This app includes Pi Network authentication integration. Set the following environment variables in production:
