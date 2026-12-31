@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 
 const SECRET = process.env.SESSION_SECRET || ''
+if (process.env.NODE_ENV === 'production' && !SECRET) throw new Error('SESSION_SECRET is required in production')
 
 let redisClient: any = null
 if (process.env.REDIS_URL) {
