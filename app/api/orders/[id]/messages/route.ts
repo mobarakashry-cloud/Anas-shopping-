@@ -1,0 +1,6 @@
+import {NextResponse} from 'next/server'
+import {dbRest} from '@/lib/db'
+import {requireDbUser} from '@/lib/require-user'
+async function member(id:string,user:any){const o=(await dbRest(`orders?id=eq.${encodeURIComponent(id)}&select=buyer_id,seller_id`))?.[0]; return o&&(o.buyer_id===user.id||o.seller_id===user.id)?o:null}
+export async function GET(_:Request,{params}:{params:Promise<{id:string}>}){const user=await requireDbUser(); if(!user) return NextResponse.json({error:'login'},{status:401}); const {id}=await params; if(!await member(id,user)) return NextResponse.json({error:'forbidden'},{status:403}); return NextResponse.json({messages:await dbRest(`order_messages?order_id=eq.${id}&order=created_at.asc`)})}
+export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){const user=await requireDbUser(); if(!user) return NextResponse.json({error:'login'},{status:401}); const {id}=await params; if(!await member(id,user)) return NextResponse.json({error:'forbidden'},{status:403}); const b=await req.json(); if(!b.body?.trim()) return NextResponse.json({error:'body'},{status:400}); const rows=await dbRest('order_messages',{method:'POST',body:JSON.stringify({order_id:id,sender_id:user.id,body:b.body.trim()})}); return NextResponse.json({message:rows[0]},{status:201})}
