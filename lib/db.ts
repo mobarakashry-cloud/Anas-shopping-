@@ -3,9 +3,26 @@ import 'server-only'
 const url = () => (process.env.SUPABASE_URL || '').replace(/\/$/, '')
 const key = () => process.env.SUPABASE_SERVICE_ROLE_KEY || ''
 export const dbConfigured = () => Boolean(url() && key())
+// New sb_secret_/sb_publishable_ keys are opaque, not JWTs: Supabase
+// requires them on the apikey header only. Legacy service_role JWT keys
+// are sent in both apikey and Authorization: Bearer.
+export function supabaseAuthHeaders(k: string): Record<string, string> {
+  return k.startsWith('sb_') ? { apikey: k } : { apikey: k, Authorization: `Bearer ${k}` }
+}
 export async function dbRest(path: string, init: RequestInit = {}) {
-  const res = await fetch(`${url()}/rest/v1/${path}`, { ...init, headers: { apikey: key(), Authorization: `Bearer ${key()}`, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers || {}) } })
-  if (!res.ok) throw new Error(`DB ${res.status}`)
+  const res = await fetch(`${url()}/rest/v1/${path}`, { ...init, headers: { ...supabaseAuthHeaders(key()), 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers || {}) } })
+  if (!res.ok) {
+    // Surface PostgREST status/code/message only (never the key or payload)
+    // so server logs show why sign-in failed instead of a bare 500.
+    let detail = ''
+    try {
+      const body: any = await res.json()
+      const code = body?.code ? String(body.code) : ''
+      const message = body?.message ? String(body.message).slice(0, 300) : ''
+      detail = [code, message].filter(Boolean).join(': ')
+    } catch {}
+    throw new Error(`DB ${res.status}${detail ? ` ${detail}` : ''}`)
+  }
   const text = await res.text(); return text ? JSON.parse(text) : null
 }
 export async function upsertUserRole(piUid: string, username?: string) {
