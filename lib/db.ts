@@ -14,12 +14,12 @@ export async function dbRest(path: string, init: RequestInit = {}) {
   if (!res.ok) {
     // Surface PostgREST status/code/message only (never the key or payload)
     // so server logs show why sign-in failed instead of a bare 500.
+    // Code only: PostgREST message/detail can carry row values (e.g. a
+    // pi_uid in a unique-conflict), so never put them in an error/log.
     let detail = ''
     try {
       const body: any = await res.json()
-      const code = body?.code ? String(body.code) : ''
-      const message = body?.message ? String(body.message).slice(0, 300) : ''
-      detail = [code, message].filter(Boolean).join(': ')
+      detail = body?.code ? String(body.code) : ''
     } catch {}
     throw new Error(`DB ${res.status}${detail ? ` ${detail}` : ''}`)
   }

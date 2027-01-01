@@ -5,6 +5,7 @@ import React, {
   useContext,
   useState,
   useEffect,
+  useRef,
   type ReactNode,
 } from "react";
 import { PI_NETWORK_CONFIG, BACKEND_URLS } from "@/lib/system-config";
@@ -85,25 +86,38 @@ export function PiAuthProvider({ children }: { children: ReactNode }) {
   // through this callback during authenticate, before our backend session
   // exists. Queue it and settle it right after login, or the payment is
   // lost silently and the order never reaches paid.
-  const incompletePayments: PiIncompletePayment[] = [];
+  const incompletePayments = useRef<PiIncompletePayment[]>([]);
   const onIncompletePaymentFound = (payment: PiIncompletePayment) => {
-    if (payment?.identifier) incompletePayments.push(payment);
+    if (
+      payment?.identifier &&
+      !incompletePayments.current.some((p) => p.identifier === payment.identifier)
+    ) {
+      incompletePayments.current.push(payment);
+    }
   };
 
   const settleIncompletePayments = async (): Promise<void> => {
-    while (incompletePayments.length > 0) {
-      const payment = incompletePayments.shift()!;
+    // Snapshot: pending/failed payments go back into the ref for the next
+    // login retry instead of being dropped or looping forever here.
+    const queued = incompletePayments.current;
+    incompletePayments.current = [];
+    for (const payment of queued) {
       try {
-        await fetch("/api/payments/complete", {
+        // Server settles by paymentId only: it fetches the Pi payment,
+        // reads metadata.order_id, and never trusts a client txid/order.
+        const res = await fetch("/api/payments/settle", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            paymentId: payment.identifier,
-            txid: payment.transaction?.txid,
-          }),
+          body: JSON.stringify({ paymentId: payment.identifier }),
         });
+        const body: any = await res.json().catch(() => null);
+        if (!res.ok || body?.pending) {
+          console.error("Incomplete Pi payment not settled yet, will retry on next login");
+          incompletePayments.current.push(payment);
+        }
       } catch (err) {
-        console.error("Failed to settle incomplete Pi payment", err);
+        console.error("Failed to settle incomplete Pi payment, will retry on next login", err);
+        incompletePayments.current.push(payment);
       }
     }
   };

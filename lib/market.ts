@@ -84,3 +84,48 @@ export function validateListing(b: any) {
 export function validateReview(b: any) {
   return Number.isInteger(b?.rating) && b.rating >= 1 && b.rating <= 5 ? [] : ['rating 1-5']
 }
+
+// Incomplete-payment settlement decision. Pure: the handler fetches the Pi
+// payment server-side and passes it here with the order and session user.
+// Contract for the future createPayment UI (batch 3): it MUST send
+// metadata: { order_id } at creation, or settlement cannot know which order
+// an interrupted payment belongs to and must refuse it.
+export type SettleDecision =
+  | { ok: false; status: number; error: string }
+  | {
+      ok: true
+      needsApprove: boolean
+      canComplete: boolean
+      pending: boolean
+      alreadyCompleted: boolean
+      txid: string | null
+    }
+
+export function settleDecision(payment: any, order: any, user: any): SettleDecision {
+  if (!order || !user || order.buyer_id !== user.id) {
+    return { ok: false, status: 403, error: 'only the buyer can settle this payment' }
+  }
+  if (payment?.user_uid && user.pi_uid && String(payment.user_uid) !== String(user.pi_uid)) {
+    return { ok: false, status: 403, error: 'payment belongs to another user' }
+  }
+  if (!sameAmount(payment?.amount, order.total_pi)) {
+    return { ok: false, status: 409, error: 'amount mismatch' }
+  }
+  const st = payment?.status || {}
+  if (st.cancelled || st.user_cancelled) {
+    return { ok: false, status: 409, error: 'payment cancelled' }
+  }
+  const alreadyCompleted = Boolean(st.developer_completed && st.transaction_verified)
+  const txid = payment?.transaction?.txid ? String(payment.transaction.txid) : null
+  const canComplete = Boolean(st.transaction_verified && !st.developer_completed && txid)
+  return {
+    ok: true,
+    needsApprove: !st.developer_approved,
+    canComplete,
+    // Interrupted before signing: approve may still be needed, but there is
+    // no verified transaction yet, so the order must not reach paid.
+    pending: !alreadyCompleted && !canComplete,
+    alreadyCompleted,
+    txid,
+  }
+}

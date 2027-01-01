@@ -26,10 +26,10 @@ describe('Pi SDK init regression', () => {
     expect(read('contexts/pi-auth-context.tsx')).toContain('Pi.authenticate(["username"], onIncompletePaymentFound)')
   })
 
-  it('incomplete payments are settled via the complete route after login', () => {
+  it('incomplete payments are settled via the settle route after login', () => {
     const ctx = read('contexts/pi-auth-context.tsx')
     expect(ctx).toContain('onIncompletePaymentFound')
-    expect(ctx).toContain('/api/payments/complete')
+    expect(ctx).toContain('/api/payments/settle')
     expect(ctx).toContain('payment.identifier')
     expect(ctx).toContain('await settleIncompletePayments()')
   })

@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { dbRest, dbPatch, setListingStatus, getOrderListingIds } from './db'
 import { requireDbUser } from './require-user'
 import { piApi, logPaymentEvent } from './pi-payments'
-import { sameAmount } from './market'
+import { sameAmount, settleDecision } from './market'
 
 type Action = 'approve' | 'complete' | 'cancel'
 
@@ -138,4 +138,141 @@ export async function handlePayment(action: Action, req: Request) {
     await releaseReservedListings(order.id)
   }
   return json({ ok: true })
+}
+
+// Settle an interrupted payment from paymentId alone. This is the path for
+// onIncompletePaymentFound at login, where the client knows neither the
+// order nor a trustworthy txid, and the payment may have been interrupted
+// BEFORE approval (no local payments row yet — the common case, and the
+// one /complete alone would 409 and lose).
+export async function handleSettle(req: Request) {
+  let stage = 'auth'
+  try {
+    const user: any = await requireDbUser()
+    if (!user) return json({ error: 'login required' }, 401)
+
+    const body: any = await req.json().catch(() => ({}))
+    const piPaymentId = String(body?.paymentId || '')
+    if (!piPaymentId) return json({ error: 'paymentId required' }, 400)
+    // Any client-sent txid/order_id is ignored on purpose.
+
+    stage = 'pi_lookup'
+    const check = await piApi(`/payments/${piPaymentId}`)
+    await logPaymentEvent(piPaymentId, 'verify', check.body)
+    if (!check.ok) return json({ error: 'pi payment lookup failed' }, 502)
+    const piPayment = check.body
+
+    // createPayment contract (batch 3 UI): metadata { order_id } at
+    // creation. Without it the server cannot bind this payment to an
+    // order, and guessing is how money gets lost.
+    const orderId = String(piPayment?.metadata?.order_id || '')
+    if (!orderId) return json({ error: 'payment has no order metadata' }, 409)
+
+    stage = 'order_lookup'
+    const order: any = await orderById(orderId)
+    if (!order) return json({ error: 'unknown order for this payment' }, 409)
+
+    const decision = settleDecision(piPayment, order, user)
+    if (!decision.ok) return json({ error: decision.error }, decision.status)
+
+    const existing: any = await paymentByPiId(piPaymentId)
+    if (existing && existing.order_id !== order.id) {
+      return json({ error: 'payment already bound to another order' }, 409)
+    }
+    if (existing && !sameAmount(existing.amount_pi, order.total_pi)) {
+      return json({ error: 'amount mismatch' }, 409)
+    }
+    if (order.status === 'paid' && existing?.status === 'completed') {
+      return json({ ok: true, already: true })
+    }
+    if (order.status !== 'awaiting_payment' && order.status !== 'paid') {
+      return json({ error: `order is ${order.status}` }, 409)
+    }
+
+    const writeRow = async (status: string) => {
+      const rows = await dbRest('payments?on_conflict=pi_payment_id', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify({
+          order_id: order.id,
+          pi_payment_id: piPaymentId,
+          direction: 'u2a',
+          amount_pi: order.total_pi,
+          status,
+        }),
+      })
+      return rows?.[0] || existing
+    }
+
+    if (decision.needsApprove) {
+      stage = 'pi_approve'
+      const res = await piApi(`/payments/${piPaymentId}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+      await logPaymentEvent(piPaymentId, 'approve', res.body)
+      if (!res.ok) return json({ error: 'pi approve failed' }, 502)
+    }
+    stage = 'write_payment_row'
+    let payment: any = existing?.status === 'completed' ? existing : await writeRow('approved')
+
+    if (decision.pending) {
+      // Approved (or already was) but no verified transaction yet: the
+      // user interrupted before signing. Keep the order unpaid; Pi will
+      // report the payment again at next login and settlement retries.
+      return json({ ok: false, pending: true, state: 'awaiting_transaction' }, 202)
+    }
+
+    if (!decision.alreadyCompleted) {
+      stage = 'pi_complete'
+      const res = await piApi(`/payments/${piPaymentId}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ txid: decision.txid }),
+      })
+      await logPaymentEvent(piPaymentId, 'complete', res.body, payment?.id)
+      if (!res.ok) return json({ error: 'pi complete failed' }, 502)
+
+      stage = 'pi_verify'
+      const verify = await piApi(`/payments/${piPaymentId}`)
+      await logPaymentEvent(piPaymentId, 'verify', verify.body, payment?.id)
+      if (!verify.ok) return json({ error: 'pi verify failed' }, 502)
+      const done = Boolean(verify.body?.status?.developer_completed || verify.body?.status?.transaction_verified)
+      if (!done) return json({ ok: false, pending: true, state: 'awaiting_transaction' }, 202)
+      if (!sameAmount(verify.body?.amount, order.total_pi)) return json({ error: 'amount mismatch' }, 409)
+      piPayment.transaction = verify.body?.transaction || piPayment.transaction
+    }
+
+    stage = 'mark_paid'
+    if (payment?.status !== 'completed') {
+      await dbPatch(`payments?id=eq.${payment.id}`, {
+        status: 'completed',
+        txid: decision.txid || piPayment?.transaction?.txid || null,
+        raw: piPayment,
+      })
+    }
+    if (order.status !== 'paid') {
+      // Conditional flip: only awaiting_payment -> paid, once. An empty
+      // result means a concurrent settle already paid it (idempotent).
+      const flipped = await dbPatch(
+        `orders?id=eq.${order.id}&status=eq.awaiting_payment`,
+        { status: 'paid', updated_at: new Date().toISOString() },
+      )
+      if (flipped?.length) {
+        await dbRest('order_events', {
+          method: 'POST',
+          body: JSON.stringify({
+            order_id: order.id,
+            from_status: 'awaiting_payment',
+            to_status: 'paid',
+            actor_id: user.id,
+            reason: 'pi payment settled',
+          }),
+        })
+      }
+    }
+    return json({ ok: true })
+  } catch (err) {
+    console.error('payments/settle failed', { stage, err: String(err) })
+    return json({ error: 'settlement failed' }, 500)
+  }
 }
