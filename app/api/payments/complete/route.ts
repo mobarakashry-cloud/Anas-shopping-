@@ -1,11 +1,5 @@
-import {NextResponse} from 'next/server'
-import {dbRest} from '@/lib/db'
-import {requireDbUser} from '@/lib/require-user'
-import {piApi,logPaymentEvent} from '@/lib/pi-payments'
-export async function POST(req:Request){const user=await requireDbUser(); if(!user) return NextResponse.json({error:'login'},{status:401}); const action:string='complete'; const b=await req.json(); const paymentId=String(b.paymentId||''); if(!paymentId) return NextResponse.json({error:'paymentId'},{status:400});
- const order=b.order_id?(await dbRest(`orders?id=eq.${encodeURIComponent(b.order_id)}&select=*`))?.[0]:null;
- if(action==='approve'){ if(!order||order.buyer_id!==user.id) return NextResponse.json({error:'order buyer only'},{status:403}); const check=await piApi(`/payments/${paymentId}`); await logPaymentEvent(paymentId,'verify',check.body); const amount=Number(check.body?.amount); if(!check.ok||amount!==Number(order.total_pi)) return NextResponse.json({error:'amount mismatch'},{status:409}); await dbRest('payments?on_conflict=pi_payment_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({order_id:order.id,pi_payment_id:paymentId,direction:'u2a',amount_pi:order.total_pi,status:'created'})}); }
- const res=await piApi(`/payments/${paymentId}/complete`,{method:'POST',body:JSON.stringify(b.txid?{txid:b.txid}:{})}); await logPaymentEvent(paymentId,'complete',res.body); if(!res.ok) return NextResponse.json({error:'pi payment failed',status:res.status},{status:502});
- if(action==='complete'){ const verify=await piApi(`/payments/${paymentId}`); await logPaymentEvent(paymentId,'verify',verify.body); const done=verify.body?.status?.developer_completed||verify.body?.status?.transaction_verified; if(!verify.ok||!done) return NextResponse.json({error:'payment not verified'},{status:409}); const pay=(await dbRest(`payments?pi_payment_id=eq.${encodeURIComponent(paymentId)}&select=*`))?.[0]; if(pay){await dbRest(`payments?id=eq.${pay.id}`,{method:'PATCH',body:JSON.stringify({status:'completed',txid:b.txid||verify.body?.transaction?.txid||null,raw:verify.body})}); await dbRest(`orders?id=eq.${pay.order_id}`,{method:'PATCH',body:JSON.stringify({status:'paid',updated_at:new Date().toISOString()})}); await dbRest('order_events',{method:'POST',body:JSON.stringify({order_id:pay.order_id,to_status:'paid',actor_id:user.id})});} }
- if(action==='cancel'){await dbRest(`payments?pi_payment_id=eq.${encodeURIComponent(paymentId)}`,{method:'PATCH',body:JSON.stringify({status:'cancelled'})})}
- return NextResponse.json({ok:true})}
+import { handlePayment } from '@/lib/payments-handler'
+
+export async function POST(req: Request) {
+  return handlePayment('complete', req)
+}

@@ -30,3 +30,31 @@ export async function dbDestroySession(tokenHash: string) {
 }
 
 export async function getDbUserByPiUid(piUid:string){ if(!dbConfigured()) return null; const rows=await dbRest(`users?pi_uid=eq.${encodeURIComponent(piUid)}&select=id,pi_uid,pi_username,role,status`); return rows?.[0]||null }
+
+export async function dbPatch(path: string, body: any) {
+  return dbRest(path, { method: 'PATCH', body: JSON.stringify(body) })
+}
+
+// Conditional update: only flips an active, non-deleted listing to reserved.
+// Returns the updated row, or null when another buyer got there first.
+export async function reserveListing(listingId: string) {
+  const rows = await dbRest(
+    `listings?id=eq.${encodeURIComponent(listingId)}&status=eq.active&deleted_at=is.null`,
+    { method: 'PATCH', body: JSON.stringify({ status: 'reserved', updated_at: new Date().toISOString() }) },
+  )
+  return rows?.[0] || null
+}
+
+export async function setListingStatus(listingId: string, status: string, from?: string) {
+  const guard = from ? `&status=eq.${encodeURIComponent(from)}` : ''
+  const rows = await dbRest(`listings?id=eq.${encodeURIComponent(listingId)}${guard}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status, updated_at: new Date().toISOString() }),
+  })
+  return rows?.[0] || null
+}
+
+export async function getOrderListingIds(orderId: string): Promise<string[]> {
+  const rows = await dbRest(`order_items?order_id=eq.${encodeURIComponent(orderId)}&select=listing_id`)
+  return (rows || []).map((r: any) => String(r.listing_id)).filter(Boolean)
+}
