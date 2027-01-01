@@ -34,15 +34,14 @@ export default function PiAuth() {
 
       // await Pi.init as a Promise before authenticating
       if (typeof Pi.init === 'function') {
-        const appName = process.env.NEXT_PUBLIC_APP_NAME || 'Anas Shopping'
-        await Pi.init({ appName })
+        await Pi.init({ version: "2.0", sandbox: PI_NETWORK_CONFIG.SANDBOX })
       }
 
       let authResult: any
       try {
         // request username scope explicitly
         console.debug('Calling Pi.authenticate with scope username')
-        authResult = await Pi.authenticate({ scope: 'username' })
+        authResult = await Pi.authenticate(['username'], () => {})
       } catch (e: any) {
         const msg = e?.message || String(e)
         setDebug(msg)
