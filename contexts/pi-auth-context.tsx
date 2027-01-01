@@ -29,9 +29,17 @@ declare global {
   interface Window {
     Pi: {
       init: (config: { version: string; sandbox?: boolean }) => Promise<void>;
-      authenticate: (scopes: string[]) => Promise<PiAuthResult>;
+      authenticate: (
+        scopes: string[],
+        onIncompletePaymentFound?: (payment: PiIncompletePayment) => void
+      ) => Promise<PiAuthResult>;
     };
   }
+}
+
+interface PiIncompletePayment {
+  identifier: string;
+  transaction?: { txid?: string } | null;
 }
 
 interface PiAuthContextType {
@@ -73,9 +81,36 @@ export function PiAuthProvider({ children }: { children: ReactNode }) {
   const [piAccessToken, setPiAccessToken] = useState<string | null>(null);
   const [userData, setUserData] = useState<LoginDTO | null>(null);
 
+  // Pi reports a payment that was interrupted (app closed mid-payment)
+  // through this callback during authenticate, before our backend session
+  // exists. Queue it and settle it right after login, or the payment is
+  // lost silently and the order never reaches paid.
+  const incompletePayments: PiIncompletePayment[] = [];
+  const onIncompletePaymentFound = (payment: PiIncompletePayment) => {
+    if (payment?.identifier) incompletePayments.push(payment);
+  };
+
+  const settleIncompletePayments = async (): Promise<void> => {
+    while (incompletePayments.length > 0) {
+      const payment = incompletePayments.shift()!;
+      try {
+        await fetch("/api/payments/complete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            paymentId: payment.identifier,
+            txid: payment.transaction?.txid,
+          }),
+        });
+      } catch (err) {
+        console.error("Failed to settle incomplete Pi payment", err);
+      }
+    }
+  };
+
   const authenticateAndLogin = async (): Promise<void> => {
     setAuthMessage("Authenticating with Pi Network...");
-    const piAuthResult = await window.Pi.authenticate(["username"]);
+    const piAuthResult = await window.Pi.authenticate(["username"], onIncompletePaymentFound);
 
     setAuthMessage("Logging in to backend...");
     const loginRes = await api.post<LoginDTO>(BACKEND_URLS.LOGIN, {
@@ -88,6 +123,8 @@ export function PiAuthProvider({ children }: { children: ReactNode }) {
     }
 
     const u:any=(loginRes.data as any)?.user ?? loginRes.data; setUserData({id:String(u?.uid??u?.id??""),username:String(u?.username??""),credits_balance:0,terms_accepted:false});
+
+    await settleIncompletePayments();
   };
 
   const initializePiAndAuthenticate = async () => {
