@@ -28,7 +28,6 @@ export default function SearchPage() {
 
   return (
     <div className="min-h-screen bg-background pb-20 md:pb-0">
-      <Header />
 
       <main className="container mx-auto px-4 py-6">
         <h1 className="text-2xl md:text-3xl font-bold mb-6">Search Products</h1>

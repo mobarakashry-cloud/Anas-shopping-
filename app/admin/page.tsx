@@ -5,10 +5,7 @@ import { redirect } from 'next/navigation'
 export default async function AdminPage() {
   const user = await getCurrentUser()
 
-  const isAdmin = Boolean(
-    user?.role === 'admin' ||
-      (process.env.ALLOW_MOCK_PI === '1' && String(user?.username || '').toLowerCase() === 'admin')
-  )
+  const isAdmin = user?.role === 'admin'
 
   if (!user) return redirect('/')
   if (!isAdmin) return redirect('/forbidden')

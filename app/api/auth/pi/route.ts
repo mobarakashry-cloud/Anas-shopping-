@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createSession } from '@/lib/pi-session'
+import { upsertUserRole } from '@/lib/db'
 
 export async function POST(req: Request) {
   try {
@@ -11,20 +12,16 @@ export async function POST(req: Request) {
 
     // Allow mock tokens for local development/test environments.
     // Usage: send accessToken: "mock:username" to create a fake user.
-    if (String(accessToken).startsWith('mock:') && (process.env.NODE_ENV !== 'production' || process.env.ALLOW_MOCK_PI === '1')) {
+    if (String(accessToken).startsWith('mock:') && process.env.NODE_ENV !== 'production') {
       const name = String(accessToken).slice(5) || 'dev'
       const user: any = { id: `mock-${name}`, username: name }
 
-      // assign admin role for mock:admin in dev/test environments
-      if (String(name).toLowerCase() === 'admin') {
-        user.role = 'admin'
-      }
 
       const sessionId = await createSession(user)
       const maxAge = 60 * 60 * 24 * 7 // 7 days
       const hostHeader = req.headers.get('host') || ''
       const isLocalHost = hostHeader.includes('localhost') || hostHeader.includes('127.0.0.1')
-      const secureAttr = process.env.NODE_ENV === 'production' && !isLocalHost ? 'Secure; ' : ''
+      const secureAttr = (process.env.NODE_ENV as string) === 'production' && !isLocalHost ? 'Secure; ' : ''
       const cookie = `pi_sid=${sessionId}; Path=/; HttpOnly; SameSite=Lax; ${secureAttr}Max-Age=${maxAge}`
       return NextResponse.json({ ok: true, user }, { headers: { 'Set-Cookie': cookie } })
     }
@@ -61,13 +58,15 @@ export async function POST(req: Request) {
     }
 
     const user = parsedBody
+    const dbUser = await upsertUserRole(String(user.uid || user.id), user.username)
+    user.role = dbUser.role
 
     // Create server-side session and set httpOnly session id cookie (do not store raw token)
-    const sessionId = await createSession(user)
+    const sessionId = await createSession(user, 60 * 60 * 24 * 7, dbUser.id)
     const maxAge = 60 * 60 * 24 * 7 // 7 days
     const hostHeader = req.headers.get('host') || ''
     const isLocalHost = hostHeader.includes('localhost') || hostHeader.includes('127.0.0.1')
-    const secureAttr = process.env.NODE_ENV === 'production' && !isLocalHost ? 'Secure; ' : ''
+    const secureAttr = (process.env.NODE_ENV as string) === 'production' && !isLocalHost ? 'Secure; ' : ''
     const cookie = `pi_sid=${sessionId}; Path=/; HttpOnly; SameSite=Lax; ${secureAttr}Max-Age=${maxAge}`
 
     return NextResponse.json({ ok: true, user }, { headers: { 'Set-Cookie': cookie } })

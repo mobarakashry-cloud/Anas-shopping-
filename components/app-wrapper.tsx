@@ -6,9 +6,8 @@ import { AuthLoadingScreen } from "./auth-loading-screen";
 
 function AppContent({ children }: { children: ReactNode }) {
   const { isAuthenticated } = usePiAuth();
-  const bypassAuth = process.env.NEXT_PUBLIC_BYPASS_AUTH === 'true';
 
-  if (!isAuthenticated && !bypassAuth) return <AuthLoadingScreen />;
+  if (!isAuthenticated) return <AuthLoadingScreen />;
   return <>{children}</>;
 }
 

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { BottomNav } from '@/components/bottom-nav';
 import { products } from '@/lib/mock-data';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -206,9 +206,9 @@ export default function SellPage() {
             <Card>
               <CardHeader>
                 <CardTitle>Add New Product</CardTitle>
-                <CardDescription>
+                <p className="text-sm text-muted-foreground">
                   List your product for sale on ANAS SHOPPING
-                </CardDescription>
+                </p>
               </CardHeader>
               <CardContent>
                 <form className="space-y-6">

@@ -12,10 +12,10 @@ export default function AdminDashboardClient({ user }: { user?: any }) {
   const [selectedTab, setSelectedTab] = useState('overview')
 
   const stats = [
-    { label: 'Total Products', value: '1,234', change: '+12%', icon: Package },
-    { label: 'Total Users', value: '5,678', change: '+8%', icon: Users },
-    { label: 'Total Sales', value: 'π 45,890', change: '+23%', icon: TrendingUp },
-    { label: 'Active Orders', value: '234', change: '+5%', icon: ShoppingBag },
+    { label: 'Total Products', value: '0', change: 'بيانات تجريبية', icon: Package },
+    { label: 'Total Users', value: '0', change: 'بيانات تجريبية', icon: Users },
+    { label: 'Total Sales', value: 'π 0', change: 'بيانات تجريبية', icon: TrendingUp },
+    { label: 'Active Orders', value: '0', change: 'بيانات تجريبية', icon: ShoppingBag },
   ]
 
   const recentOrders = [

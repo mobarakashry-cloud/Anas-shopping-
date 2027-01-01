@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getSession } from '@/lib/pi-session'
+import { dbConfigured, getUserRole } from '@/lib/db'
 
 export async function GET(req: Request) {
   try {
@@ -11,7 +12,16 @@ export async function GET(req: Request) {
     const session = await getSession(sid)
     if (!session) return NextResponse.json({ user: null })
 
-    return NextResponse.json({ user: session.user || session })
+    const user = session.user || session
+    const piUid = user?.uid || user?.id
+    if (piUid && dbConfigured()) {
+      try {
+        user.role = await getUserRole(String(piUid))
+      } catch (e) {
+        user.role = 'user'
+      }
+    }
+    return NextResponse.json({ user })
   } catch (err) {
     return NextResponse.json({ user: null }, { status: 500 })
   }
