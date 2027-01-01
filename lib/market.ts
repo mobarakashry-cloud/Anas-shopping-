@@ -1,0 +1,4 @@
+export const ORDER_FLOW:Record<string,string[]>={placed:['awaiting_payment','cancelled'],awaiting_payment:['paid','cancelled'],paid:['shipped','cancelled'],shipped:['delivered'],delivered:['completed'],completed:[],cancelled:[],disputed:['resolved'],resolved:[],accepted:['shipped','cancelled']}
+export function canTransition(from:string,to:string){return (ORDER_FLOW[from]||[]).includes(to)}
+export function validateListing(b:any){const errors:string[]=[]; if(!b?.title?.trim())errors.push('title'); if(!(Number(b?.price_pi)>0))errors.push('price_pi'); if(!Array.isArray(b?.images)||b.images.length<1||b.images.length>3)errors.push('images 1-3'); if(b?.condition&&!['new','used','handmade'].includes(b.condition))errors.push('condition'); return errors}
+export function validateReview(b:any){return Number.isInteger(b?.rating)&&b.rating>=1&&b.rating<=5?[]:['rating 1-5']}

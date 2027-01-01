@@ -8,6 +8,7 @@ module.exports = {
   },
   resolve: {
     alias: [
+      { find: 'server-only', replacement: path.resolve(__dirname, './vitest-mocks/server-only.js') },
       { find: /^@\//, replacement: path.resolve(__dirname, './') + '/' },
       { find: '@', replacement: path.resolve(__dirname, './') },
     ],

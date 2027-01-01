@@ -1,0 +1,5 @@
+import {NextResponse} from 'next/server'
+import {dbRest} from '@/lib/db'
+import {requireDbUser} from '@/lib/require-user'
+import {validateReview} from '@/lib/market'
+export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){const user=await requireDbUser(); if(!user) return NextResponse.json({error:'login'},{status:401}); const {id}=await params; const b=await req.json(); if(validateReview(b).length) return NextResponse.json({error:'rating 1-5'},{status:400}); const order=(await dbRest(`orders?id=eq.${encodeURIComponent(id)}&select=*`))?.[0]; if(!order||order.buyer_id!==user.id||order.status!=='completed') return NextResponse.json({error:'completed order by buyer only'},{status:403}); const review=(await dbRest('reviews',{method:'POST',body:JSON.stringify({order_id:id,reviewer_id:user.id,seller_id:order.seller_id,rating:b.rating,body:b.body||null})}))[0]; await dbRest('trust_events',{method:'POST',body:JSON.stringify({user_id:order.seller_id,kind:'review',weight:b.rating,ref_type:'order',ref_id:id})}); return NextResponse.json({review},{status:201})}
