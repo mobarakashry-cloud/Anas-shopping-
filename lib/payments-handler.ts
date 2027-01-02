@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { dbRest, dbPatch, setListingStatus, getOrderListingIds } from './db'
 import { requireDbUser } from './require-user'
 import { piApi, logPaymentEvent } from './pi-payments'
-import { sameAmount, settleDecision, orderSettleGate } from './market'
+import { sameAmount, settleDecision, settleSyncRow, orderSettleGate } from './market'
 
 type Action = 'approve' | 'complete' | 'cancel'
 
@@ -184,11 +184,16 @@ export async function handleSettle(req: Request) {
     if (existing && !sameAmount(existing.amount_pi, order.total_pi)) {
       return json({ error: 'amount mismatch', code: 'amount_mismatch', terminal: true }, 409)
     }
-    if (order.status === 'paid' && existing?.status === 'completed') {
-      return json({ ok: true, already: true, code: 'already_settled', state: 'settled' })
+    // Pi says completed+verified but the lookup carries no txid: never
+    // write a completed row or flip the order paid without the
+    // transaction behind it. Inconsistent lookup, so retryable — the
+    // payment stays queued for the next login instead of being dropped.
+    const syncRow = settleSyncRow(piPayment, decision)
+    if (decision.alreadyCompleted && !syncRow) {
+      return json({ error: 'completed payment has no txid yet', code: 'missing_txid', retryable: true }, 502)
     }
 
-    const writeRow = async (status: string) => {
+    const writeRow = async (status: string, extra: Record<string, any> = {}) => {
       const rows = await dbRest('payments?on_conflict=pi_payment_id', {
         method: 'POST',
         headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
@@ -198,9 +203,16 @@ export async function handleSettle(req: Request) {
           direction: 'u2a',
           amount_pi: order.total_pi,
           status,
+          ...extra,
         }),
       })
       return rows?.[0] || existing
+    }
+
+    if (order.status === 'paid' && existing?.status === 'completed') {
+      // Repair a completed row written before txid/raw were synced.
+      if (!existing.txid && syncRow) await writeRow('completed', syncRow)
+      return json({ ok: true, already: true, code: 'already_settled', state: 'settled' })
     }
 
     // Order already moved past paid and this payment already completed on
@@ -211,7 +223,12 @@ export async function handleSettle(req: Request) {
       decision.alreadyCompleted &&
       ['accepted', 'shipped', 'delivered', 'completed'].includes(order.status)
     ) {
-      if (existing?.status !== 'completed') await writeRow('completed')
+      // syncRow carries txid + raw: a completed row without its
+      // transaction breaks the no-paid/completed-without-txid rule.
+      // Also repairs an existing completed row that lacks a txid.
+      if ((existing?.status !== 'completed' || !existing?.txid) && syncRow) {
+        await writeRow('completed', syncRow)
+      }
       return json({ ok: true, already: true, code: 'already_settled', state: 'settled' })
     }
 
@@ -265,10 +282,12 @@ export async function handleSettle(req: Request) {
     }
 
     stage = 'mark_paid'
-    if (payment?.status !== 'completed') {
+    // decision.txid is guaranteed here: canComplete requires it, and an
+    // alreadyCompleted payment without one returned missing_txid above.
+    if (payment?.status !== 'completed' || !payment?.txid) {
       await dbPatch(`payments?id=eq.${payment.id}`, {
         status: 'completed',
-        txid: decision.txid || piPayment?.transaction?.txid || null,
+        txid: decision.txid || piPayment?.transaction?.txid,
         raw: piPayment,
       })
     }

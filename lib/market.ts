@@ -147,6 +147,17 @@ export function settleDecision(payment: any, order: any, user: any): SettleDecis
   }
 }
 
+// Row fields for syncing a payment Pi already completed into the local
+// payments table. Rule the whole settlement path is built on: no
+// completed/paid row without a txid. A Pi-completed payment whose lookup
+// carries no txid is inconsistent, not terminal — return null so the
+// caller answers retryable and writes nothing, instead of recording a
+// completed row with no transaction behind it.
+export function settleSyncRow(payment: any, decision: SettleDecision) {
+  if (!decision.ok || !decision.alreadyCompleted || !decision.txid) return null
+  return { status: 'completed', txid: decision.txid, raw: payment }
+}
+
 // Client queue rule for onIncompletePaymentFound retries. Terminal means
 // retrying at the next login cannot change the answer (cancelled, wrong
 // buyer/user, amount mismatch, no order metadata, unknown order/payment,

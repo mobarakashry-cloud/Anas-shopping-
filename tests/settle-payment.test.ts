@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { settleDecision, settleQueueAction, orderSettleGate } from '../lib/market'
+import { settleDecision, settleSyncRow, settleQueueAction, orderSettleGate } from '../lib/market'
 
 const user = { id: 'buyer-1', pi_uid: 'pi-uid-1' }
 const order = { id: 'order-1', buyer_id: 'buyer-1', total_pi: '2.5000000', status: 'awaiting_payment' }
@@ -52,6 +52,30 @@ describe('incomplete payment settlement decision', () => {
       order, user,
     )
     expect(d).toMatchObject({ ok: true, alreadyCompleted: true, canComplete: false, pending: false })
+  })
+
+  it('sync row for a Pi-completed payment carries txid and raw, never status alone', () => {
+    const p = payment(
+      { developer_approved: true, transaction_verified: true, developer_completed: true },
+      { transaction: { txid: 'tx-9' } },
+    )
+    const d = settleDecision(p, { ...order, status: 'delivered' }, user)
+    expect(settleSyncRow(p, d)).toEqual({ status: 'completed', txid: 'tx-9', raw: p })
+  })
+
+  it('Pi-completed payment without a txid: no sync row, so nothing marks completed/paid', () => {
+    const p = payment(
+      { developer_approved: true, transaction_verified: true, developer_completed: true },
+      { transaction: null },
+    )
+    const d = settleDecision(p, order, user)
+    expect(d).toMatchObject({ ok: true, alreadyCompleted: true, txid: null })
+    // Null row => handler answers missing_txid retryable and writes nothing.
+    expect(settleSyncRow(p, d)).toBeNull()
+    expect(settleQueueAction(502, { code: 'missing_txid', retryable: true })).toEqual({ action: 'retain', outcome: 'retry' })
+    // A not-yet-completed payment never produces a completed sync row either.
+    const pending = payment({ developer_approved: true, transaction_verified: false, developer_completed: false })
+    expect(settleSyncRow(pending, settleDecision(pending, order, user))).toBeNull()
   })
 
   it('refuses wrong buyer, another Pi user, amount mismatch, and cancelled payments', () => {
@@ -108,5 +132,8 @@ describe('incomplete payment settlement decision', () => {
     expect(ctx).toContain('settleQueueAction')
     expect(handler).toContain('terminal: true')
     expect(handler).toContain('retryable: true')
+    expect(handler).toContain('settleSyncRow')
+    expect(handler).toContain("code: 'missing_txid', retryable: true")
+    expect(handler).not.toContain("writeRow('completed')")
   })
 })
