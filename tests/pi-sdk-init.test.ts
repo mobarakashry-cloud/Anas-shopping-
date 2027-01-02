@@ -23,6 +23,14 @@ describe('Pi SDK init regression', () => {
 
   it('authenticate uses a scopes array', () => {
     expect(read('components/pi-auth.tsx')).toContain("Pi.authenticate(['username']")
-    expect(read('contexts/pi-auth-context.tsx')).toContain('Pi.authenticate(["username"])')
+    expect(read('contexts/pi-auth-context.tsx')).toContain('Pi.authenticate(["username"], onIncompletePaymentFound)')
+  })
+
+  it('incomplete payments are settled via the settle route after login', () => {
+    const ctx = read('contexts/pi-auth-context.tsx')
+    expect(ctx).toContain('onIncompletePaymentFound')
+    expect(ctx).toContain('/api/payments/settle')
+    expect(ctx).toContain('payment.identifier')
+    expect(ctx).toContain('await settleIncompletePayments()')
   })
 })

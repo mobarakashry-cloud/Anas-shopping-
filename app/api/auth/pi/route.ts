@@ -3,6 +3,9 @@ import { createSession } from '@/lib/pi-session'
 import { upsertUserRole } from '@/lib/db'
 
 export async function POST(req: Request) {
+  // Tracked so a failure is logged server-side with its stage; the client
+  // response stays generic and no token/user payload is logged.
+  let stage = 'parse_request'
   try {
     const body = await req.json()
     const accessToken = body?.accessToken
@@ -17,6 +20,7 @@ export async function POST(req: Request) {
       const user: any = { id: `mock-${name}`, username: name }
 
 
+      stage = 'mock_create_session'
       const sessionId = await createSession(user)
       const maxAge = 60 * 60 * 24 * 7 // 7 days
       const hostHeader = req.headers.get('host') || ''
@@ -27,6 +31,7 @@ export async function POST(req: Request) {
     }
 
     // Validate token with Pi Network API
+    stage = 'pi_validation'
     let res
     try {
       res = await fetch('https://api.minepi.com/v2/me', {
@@ -41,7 +46,6 @@ export async function POST(req: Request) {
     }
 
     const raw = await res.text()
-    // try parse JSON body for logging
     let parsedBody: any = null
     try {
       parsedBody = raw ? JSON.parse(raw) : null
@@ -49,7 +53,8 @@ export async function POST(req: Request) {
       parsedBody = raw
     }
 
-    console.debug('Pi /v2/me response', { status: res.status, body: parsedBody })
+    // Status only: the body carries uid/username and must not be logged.
+    console.debug('Pi /v2/me response', { status: res.status })
 
     if (!res.ok) {
       // In non-production expose debug info to assist debugging
@@ -58,10 +63,12 @@ export async function POST(req: Request) {
     }
 
     const user = parsedBody
+    stage = 'upsert_user'
     const dbUser = await upsertUserRole(String(user.uid || user.id), user.username)
     user.role = dbUser.role
 
     // Create server-side session and set httpOnly session id cookie (do not store raw token)
+    stage = 'create_session'
     const sessionId = await createSession(user, 60 * 60 * 24 * 7, dbUser.id)
     const maxAge = 60 * 60 * 24 * 7 // 7 days
     const hostHeader = req.headers.get('host') || ''
@@ -71,6 +78,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, user }, { headers: { 'Set-Cookie': cookie } })
   } catch (err) {
+    console.error('Pi auth login failed', { stage, error: err instanceof Error ? err.message : String(err) })
     return NextResponse.json({ error: 'Server error' }, { status: 500 })
   }
 }
