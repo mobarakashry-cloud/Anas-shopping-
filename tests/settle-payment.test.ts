@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { settleDecision, settleQueueAction } from '../lib/market'
+import { settleDecision, settleQueueAction, orderSettleGate } from '../lib/market'
 
 const user = { id: 'buyer-1', pi_uid: 'pi-uid-1' }
 const order = { id: 'order-1', buyer_id: 'buyer-1', total_pi: '2.5000000', status: 'awaiting_payment' }
@@ -78,6 +78,22 @@ describe('incomplete payment settlement decision', () => {
     // Completed / already settled: drop as done.
     expect(settleQueueAction(200, { ok: true, code: 'settled' })).toEqual({ action: 'drop', outcome: 'done' })
     expect(settleQueueAction(200, { ok: true, already: true, code: 'already_settled' })).toEqual({ action: 'drop', outcome: 'done' })
+  })
+
+  it('order_not_payable: post-paid/final orders terminal, paid syncs, placed retries', () => {
+    expect(orderSettleGate('awaiting_payment')).toBe('payable')
+    // paid: transition already happened, idempotent sync path stays open.
+    expect(orderSettleGate('paid')).toBe('paid')
+    // Never acceptable again: drop instead of retrying every login.
+    for (const s of ['accepted', 'shipped', 'delivered', 'completed', 'resolved', 'cancelled', 'disputed']) {
+      expect(orderSettleGate(s)).toBe('terminal')
+    }
+    // placed can still become awaiting_payment; unknown is ambiguous.
+    expect(orderSettleGate('placed')).toBe('retryable')
+    expect(orderSettleGate('something_new')).toBe('retryable')
+    // Queue follows the server flag for this code, both ways.
+    expect(settleQueueAction(409, { code: 'order_not_payable', terminal: true })).toEqual({ action: 'drop', outcome: 'terminal' })
+    expect(settleQueueAction(409, { code: 'order_not_payable', retryable: true })).toEqual({ action: 'retain', outcome: 'retry' })
   })
 
   it('settle route reads metadata.order_id and client sends paymentId only', () => {

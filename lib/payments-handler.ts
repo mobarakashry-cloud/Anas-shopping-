@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { dbRest, dbPatch, setListingStatus, getOrderListingIds } from './db'
 import { requireDbUser } from './require-user'
 import { piApi, logPaymentEvent } from './pi-payments'
-import { sameAmount, settleDecision } from './market'
+import { sameAmount, settleDecision, orderSettleGate } from './market'
 
 type Action = 'approve' | 'complete' | 'cancel'
 
@@ -187,11 +187,6 @@ export async function handleSettle(req: Request) {
     if (order.status === 'paid' && existing?.status === 'completed') {
       return json({ ok: true, already: true, code: 'already_settled', state: 'settled' })
     }
-    if (order.status !== 'awaiting_payment' && order.status !== 'paid') {
-      return order.status === 'cancelled'
-        ? json({ error: 'order is cancelled', code: 'order_cancelled', terminal: true }, 409)
-        : json({ error: `order is ${order.status}`, code: 'order_not_payable', retryable: true }, 409)
-    }
 
     const writeRow = async (status: string) => {
       const rows = await dbRest('payments?on_conflict=pi_payment_id', {
@@ -206,6 +201,29 @@ export async function handleSettle(req: Request) {
         }),
       })
       return rows?.[0] || existing
+    }
+
+    // Order already moved past paid and this payment already completed on
+    // Pi: sync the local row idempotently instead of dropping the record.
+    // A not-yet-completed payment for such an order is terminal below —
+    // a finished order must never accept a new payment.
+    if (
+      decision.alreadyCompleted &&
+      ['accepted', 'shipped', 'delivered', 'completed'].includes(order.status)
+    ) {
+      if (existing?.status !== 'completed') await writeRow('completed')
+      return json({ ok: true, already: true, code: 'already_settled', state: 'settled' })
+    }
+
+    const gate = orderSettleGate(order.status)
+    if (gate === 'terminal') {
+      return order.status === 'cancelled'
+        ? json({ error: 'order is cancelled', code: 'order_cancelled', terminal: true }, 409)
+        : json({ error: `order is ${order.status}`, code: 'order_not_payable', terminal: true }, 409)
+    }
+    if (gate === 'retryable') {
+      // placed can still become awaiting_payment; unknown is ambiguous.
+      return json({ error: `order is ${order.status}`, code: 'order_not_payable', retryable: true }, 409)
     }
 
     if (decision.needsApprove) {

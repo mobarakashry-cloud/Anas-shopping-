@@ -19,6 +19,23 @@ export function canTransition(from: string, to: string) {
 
 export const TERMINAL_ORDER_STATUS = ['completed', 'cancelled', 'resolved']
 
+// How settlement treats an order by status. awaiting_payment is payable;
+// paid keeps the idempotent sync path (transition already happened).
+// Post-paid (accepted/shipped/delivered) and final (completed/resolved/
+// cancelled/disputed, which only exits to resolved) orders can never
+// accept a new payment, so order_not_payable is terminal there — retrying
+// every login would never change the answer. placed can still move to
+// awaiting_payment, and an unknown status is ambiguous, so both stay
+// retryable: never drop a payment on uncertainty.
+export function orderSettleGate(status: string): 'payable' | 'paid' | 'terminal' | 'retryable' {
+  if (status === 'awaiting_payment') return 'payable'
+  if (status === 'paid') return 'paid'
+  if (['accepted', 'shipped', 'delivered', 'completed', 'resolved', 'cancelled', 'disputed'].includes(status)) {
+    return 'terminal'
+  }
+  return 'retryable'
+}
+
 // Pi amounts arrive as floats from the SDK and as numeric(20,7) strings from PostgREST,
 // so compare in integer micro-units instead of float equality.
 const MICRO = 10000000
@@ -132,7 +149,8 @@ export function settleDecision(payment: any, order: any, user: any): SettleDecis
 
 // Client queue rule for onIncompletePaymentFound retries. Terminal means
 // retrying at the next login cannot change the answer (cancelled, wrong
-// buyer/user, amount mismatch, no order metadata, unknown order/payment):
+// buyer/user, amount mismatch, no order metadata, unknown order/payment,
+// order_not_payable on a post-paid/final order — server flags terminal):
 // drop it, or it is retried every login forever. Pending (approved but
 // unsigned) and transient failures (5xx/network/Pi or DB hiccup) stay
 // queued. Anything ambiguous stays queued too — dropping a payment we
