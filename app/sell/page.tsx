@@ -1,319 +1,96 @@
-'use client';
+'use client'
 
-import { useState } from 'react';
-import { BottomNav } from '@/components/bottom-nav';
-import { products } from '@/lib/mock-data';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Package, TrendingUp, DollarSign, Eye, Edit, Trash2, Upload, Video, BarChart3 } from 'lucide-react';
-import Image from 'next/image';
+// Real listing creation wired to POST /api/listings (locked sunny design).
+// Images are seller-provided URLs (1-3, as the API validates); direct
+// upload is a later batch and is not faked here.
+import { useState } from 'react'
+import Link from 'next/link'
+import { BottomNav } from '@/components/bottom-nav'
+import { PageShell } from '@/components/listing-card'
+
+const inputCls = 'w-full rounded-2xl bg-white px-4 py-3 text-base outline-none ring-1 ring-[#f6e3cf] focus:ring-2 focus:ring-[#ff7a1a]'
+const labelCls = 'mb-1.5 block text-sm font-extrabold'
 
 export default function SellPage() {
-  const [activeTab, setActiveTab] = useState('overview');
-  const myListings = products.slice(0, 3);
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [price, setPrice] = useState('')
+  const [condition, setCondition] = useState('used')
+  const [city, setCity] = useState('')
+  const [images, setImages] = useState(['', '', ''])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [doneId, setDoneId] = useState('')
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setError(''); setDoneId('')
+    const urls = images.map((u) => u.trim()).filter(Boolean)
+    if (!title.trim()) return setError('اكتب عنوان الإعلان')
+    if (!(Number(price) > 0)) return setError('اكتب سعرًا صحيحًا بعملة Pi أكبر من صفر')
+    if (urls.length < 1) return setError('حط رابط صورة واحدة على الأقل (حتى 3 صور)')
+    setBusy(true)
+    try {
+      const r = await fetch('/api/listings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: title.trim(), description: description.trim() || null, price_pi: Number(price), condition, city: city.trim() || null, images: urls }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (r.status === 401) throw new Error('لازم تسجل دخولك بـ Pi الأول عشان تنشر إعلان')
+      if (!r.ok) throw new Error(d?.error ? `تعذّر النشر: ${d.error}` : 'تعذّر نشر الإعلان الآن، حاول مرة أخرى')
+      setDoneId(d.listing.id)
+    } catch (err: any) {
+      setError(err?.message || 'تعذّر نشر الإعلان الآن')
+    } finally { setBusy(false) }
+  }
 
   return (
-    <div className="min-h-screen bg-background pb-20 md:pb-0">
-      {/* Header is rendered globally in layout as a server component */}
-
-      <main className="container mx-auto px-4 py-6 max-w-7xl">
-        <div className="mb-6">
-          <h1 className="text-2xl md:text-3xl font-bold mb-2">Seller Dashboard</h1>
-          <p className="text-muted-foreground">
-            Manage your products, sales, and grow your business
-          </p>
+    <PageShell title="انشر إعلانك">
+      <p className="mt-2 max-w-xl text-[#5b6b7c]">إعلان حقيقي يظهر في السوق فورًا بعد النشر، والسعر بعملة Pi. سعر الإجماع المعروض في التطبيق: <span dir="ltr" className="font-bold text-[#12263f]">1π = 314,159$</span></p>
+      {doneId ? (
+        <div className="mt-6 rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-[#f6e3cf]">
+          <p className="text-5xl" aria-hidden>🎉</p>
+          <p className="mt-3 text-lg font-extrabold">اتنشر إعلانك بنجاح</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-3">
+            <Link href={`/product/${doneId}`} className="rounded-full bg-[#ff7a1a] px-6 py-3 font-bold text-white">شوف إعلانك</Link>
+            <button type="button" onClick={() => { setDoneId(''); setTitle(''); setDescription(''); setPrice(''); setImages(['', '', '']) }}
+              className="rounded-full bg-white px-6 py-3 font-bold ring-1 ring-[#f6e3cf]">انشر إعلان تاني</button>
+          </div>
         </div>
-
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="w-full grid grid-cols-3 mb-6">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="listings">My Listings</TabsTrigger>
-            <TabsTrigger value="new">Add Product</TabsTrigger>
-          </TabsList>
-
-          {/* Overview Tab */}
-          <TabsContent value="overview" className="space-y-6">
-            {/* Stats Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <Card>
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <Package className="h-5 w-5 text-muted-foreground" />
-                    <span className="text-xs text-muted-foreground">Total</span>
-                  </div>
-                  <p className="text-2xl font-bold">24</p>
-                  <p className="text-xs text-muted-foreground">Products</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <TrendingUp className="h-5 w-5 text-primary" />
-                    <span className="text-xs text-muted-foreground">This month</span>
-                  </div>
-                  <p className="text-2xl font-bold">47</p>
-                  <p className="text-xs text-muted-foreground">Sales</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <DollarSign className="h-5 w-5 text-accent" />
-                    <span className="text-xs text-muted-foreground">Total</span>
-                  </div>
-                  <p className="text-2xl font-bold">3,245</p>
-                  <p className="text-xs text-muted-foreground">π Earned</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <Eye className="h-5 w-5 text-muted-foreground" />
-                    <span className="text-xs text-muted-foreground">This week</span>
-                  </div>
-                  <p className="text-2xl font-bold">892</p>
-                  <p className="text-xs text-muted-foreground">Views</p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Quick Actions */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Quick Actions</CardTitle>
-              </CardHeader>
-              <CardContent className="grid md:grid-cols-3 gap-4">
-                <Button className="w-full" onClick={() => setActiveTab('new')}>
-                  <Upload className="h-4 w-4 mr-2" />
-                  Add New Product
-                </Button>
-                <Button variant="outline" className="w-full">
-                  <Video className="h-4 w-4 mr-2" />
-                  Upload Product Video
-                </Button>
-                <Button variant="outline" className="w-full">
-                  <BarChart3 className="h-4 w-4 mr-2" />
-                  View Analytics
-                </Button>
-              </CardContent>
-            </Card>
-
-            {/* AI Insights */}
-            <Card className="bg-primary/5 border-primary/20">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <span>✨</span>
-                  AI-Powered Insights
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-start gap-3">
-                  <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    <TrendingUp className="h-4 w-4 text-primary" />
-                  </div>
-                  <div>
-                    <p className="font-medium text-sm">Optimize your pricing</p>
-                    <p className="text-sm text-muted-foreground">
-                      Products in the Electronics category are selling 20% faster at competitive prices
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    <Video className="h-4 w-4 text-primary" />
-                  </div>
-                  <div>
-                    <p className="font-medium text-sm">Add product videos</p>
-                    <p className="text-sm text-muted-foreground">
-                      Listings with videos get 3x more engagement
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* My Listings Tab */}
-          <TabsContent value="listings" className="space-y-4">
-            <div className="flex justify-between items-center mb-4">
-              <p className="text-sm text-muted-foreground">
-                {myListings.length} active listings
-              </p>
-              <Button size="sm" onClick={() => setActiveTab('new')}>
-                <Upload className="h-4 w-4 mr-2" />
-                Add New
-              </Button>
-            </div>
-
-            <div className="space-y-4">
-              {myListings.map((product) => (
-                <Card key={product.id}>
-                  <CardContent className="p-4">
-                    <div className="flex gap-4">
-                      <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-lg bg-muted">
-                        <Image
-                          src={product.image || "/placeholder.svg"}
-                          alt={product.name}
-                          fill
-                          className="object-cover"
-                        />
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <h3 className="font-semibold mb-1 line-clamp-1">
-                          {product.name}
-                        </h3>
-                        <p className="text-sm text-muted-foreground mb-2">
-                          {product.price} π • {product.reviews} reviews
-                        </p>
-                        <div className="flex gap-2">
-                          <Button size="sm" variant="outline">
-                            <Edit className="h-3 w-3 mr-1" />
-                            Edit
-                          </Button>
-                          <Button size="sm" variant="outline">
-                            <BarChart3 className="h-3 w-3 mr-1" />
-                            Stats
-                          </Button>
-                          <Button size="sm" variant="ghost" className="text-destructive">
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+      ) : (
+        <form onSubmit={submit} className="mt-6 grid max-w-2xl gap-4">
+          <div><label className={labelCls} htmlFor="title">عنوان الإعلان *</label>
+            <input id="title" value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} placeholder="مثال: هاتف مستعمل بحالة ممتازة" /></div>
+          <div><label className={labelCls} htmlFor="desc">الوصف</label>
+            <textarea id="desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={4} className={inputCls} placeholder="اكتب حالة المنتج وكل التفاصيل المهمة للمشتري" /></div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div><label className={labelCls} htmlFor="price">السعر بـ Pi *</label>
+              <input id="price" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" dir="ltr" className={`${inputCls} text-left`} placeholder="0.5" /></div>
+            <div><label className={labelCls} htmlFor="cond">الحالة</label>
+              <select id="cond" value={condition} onChange={(e) => setCondition(e.target.value)} className={inputCls}>
+                <option value="new">جديد</option><option value="used">مستعمل</option><option value="handmade">صناعة يدوية</option>
+              </select></div>
+            <div><label className={labelCls} htmlFor="city">المدينة</label>
+              <input id="city" value={city} onChange={(e) => setCity(e.target.value)} className={inputCls} placeholder="القاهرة" /></div>
+          </div>
+          <fieldset>
+            <legend className={labelCls}>روابط الصور * (من 1 إلى 3)</legend>
+            <div className="grid gap-2">
+              {images.map((u, i) => (
+                <input key={i} value={u} dir="ltr" placeholder={`https://… صورة ${i + 1}`}
+                  onChange={(e) => setImages((prev) => prev.map((x, j) => (j === i ? e.target.value : x)))}
+                  className={`${inputCls} text-left`} aria-label={`رابط الصورة ${i + 1}`} />
               ))}
             </div>
-          </TabsContent>
-
-          {/* Add Product Tab */}
-          <TabsContent value="new">
-            <Card>
-              <CardHeader>
-                <CardTitle>Add New Product</CardTitle>
-                <p className="text-sm text-muted-foreground">
-                  List your product for sale on ANAS SHOPPING
-                </p>
-              </CardHeader>
-              <CardContent>
-                <form className="space-y-6">
-                  <div className="space-y-2">
-                    <Label htmlFor="product-name">Product Name</Label>
-                    <Input
-                      id="product-name"
-                      placeholder="Enter product name"
-                    />
-                  </div>
-
-                  <div className="grid md:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="category">Category</Label>
-                      <Select>
-                        <SelectTrigger id="category">
-                          <SelectValue placeholder="Select category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="electronics">Electronics</SelectItem>
-                          <SelectItem value="fashion">Fashion</SelectItem>
-                          <SelectItem value="home">Home</SelectItem>
-                          <SelectItem value="handmade">Handmade</SelectItem>
-                          <SelectItem value="books">Books</SelectItem>
-                          <SelectItem value="toys">Toys</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="condition">Condition</Label>
-                      <Select>
-                        <SelectTrigger id="condition">
-                          <SelectValue placeholder="Select condition" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="new">New</SelectItem>
-                          <SelectItem value="used">Used</SelectItem>
-                          <SelectItem value="handmade">Handmade</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="price">Price (π)</Label>
-                    <Input
-                      id="price"
-                      type="number"
-                      placeholder="0.00"
-                      step="0.01"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="description">Description</Label>
-                    <Textarea
-                      id="description"
-                      placeholder="Describe your product..."
-                      rows={5}
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Product Images</Label>
-                    <div className="border-2 border-dashed rounded-lg p-8 text-center">
-                      <Upload className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
-                      <p className="text-sm text-muted-foreground mb-2">
-                        Drag & drop images or click to browse
-                      </p>
-                      <Button type="button" variant="outline" size="sm">
-                        Choose Files
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Product Video (Optional)</Label>
-                    <div className="border-2 border-dashed rounded-lg p-8 text-center">
-                      <Video className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
-                      <p className="text-sm text-muted-foreground mb-2">
-                        Upload a video to showcase your product
-                      </p>
-                      <Button type="button" variant="outline" size="sm">
-                        Choose Video
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-3">
-                    <Button type="submit" className="flex-1">
-                      Publish Product
-                    </Button>
-                    <Button type="button" variant="outline" className="flex-1">
-                      Save as Draft
-                    </Button>
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </main>
-
+            <p className="mt-1.5 text-sm text-[#5b6b7c]">رفع الصور مباشرة من الجهاز جاي في مرحلة لاحقة؛ دلوقتي حط رابط صورة جاهز.</p>
+          </fieldset>
+          {error && <p role="alert" className="rounded-2xl bg-[#ffe0e6] px-4 py-3 font-bold text-[#8a1230]">{error}</p>}
+          <button type="submit" disabled={busy} className="rounded-full bg-[#ff7a1a] px-6 py-3.5 text-lg font-extrabold text-white disabled:opacity-60">
+            {busy ? 'جارٍ النشر…' : 'انشر الإعلان'}
+          </button>
+        </form>
+      )}
       <BottomNav />
-    </div>
-  );
+    </PageShell>
+  )
 }

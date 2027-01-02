@@ -7,6 +7,6 @@ export function shouldReuseSession(meUser: any, piUid: string | null | undefined
   if (!meUser) return false
   const meUid = String(meUser.uid ?? meUser.id ?? '')
   if (!meUid) return false
-  if (!piUid) return true
+  if (!piUid) return false // unknown Pi user: never reuse another session
   return meUid === String(piUid)
 }

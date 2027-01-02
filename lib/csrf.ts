@@ -27,19 +27,26 @@ function hostOf(urlValue: string | null): string | null {
 }
 
 export function checkSameOrigin(req: Request): OriginCheck {
-  const host = (req.headers.get('host') || '').toLowerCase()
-  if (!host) return { ok: false, reason: 'missing_host' }
+  // Behind Vercel/proxies the public host may arrive in x-forwarded-host
+  // (first value) while Host is internal; accept either as our own host.
+  const hosts = [
+    (req.headers.get('host') || '').toLowerCase(),
+    (req.headers.get('x-forwarded-host') || '').split(',')[0].trim().toLowerCase(),
+  ].filter(Boolean)
+  if (!hosts.length) return { ok: false, reason: 'missing_host' }
+  const host = hosts[0]
+  const isOwn = (h: string) => hosts.includes(h)
 
   const originHost = hostOf(req.headers.get('origin'))
   if (originHost) {
-    return originHost === host
+    return isOwn(originHost)
       ? { ok: true, reason: 'origin_match' }
       : { ok: false, reason: 'foreign_origin' }
   }
 
   const refererHost = hostOf(req.headers.get('referer'))
   if (refererHost) {
-    return refererHost === host
+    return isOwn(refererHost)
       ? { ok: true, reason: 'referer_match' }
       : { ok: false, reason: 'foreign_referer' }
   }
@@ -48,4 +55,10 @@ export function checkSameOrigin(req: Request): OriginCheck {
   if (secFetchSite === 'same-origin') return { ok: true, reason: 'sec_fetch_same_origin' }
 
   return { ok: false, reason: 'missing_origin' }
+}
+
+// Server-side only diagnostic: log WHY an origin check failed (never the
+// cookie or Origin value itself beyond hostnames already in the reason).
+export function logOriginRejection(check: OriginCheck, route: string) {
+  if (!check.ok) console.warn('origin check rejected', { route, reason: check.reason })
 }

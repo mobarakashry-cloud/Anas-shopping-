@@ -3,6 +3,9 @@
 -- Idempotent: safe to re-run; the owner does NOT need to run it again.
 -- The app talks to Supabase only from the server with the service_role key;
 -- anon/authenticated must have no direct table access.
+-- DELETE is deliberately NOT granted: no code path deletes rows today
+-- (soft-delete via deleted_at), so least-privilege wins. If an admin
+-- hard-delete is ever built, add delete in its own reviewed migration.
 grant usage on schema public to service_role;
 grant select, insert, update on all tables in schema public to service_role;
 grant usage, select on all sequences in schema public to service_role;

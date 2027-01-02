@@ -58,6 +58,12 @@ describe('CSRF origin check (compensates SameSite=None)', () => {
     expect(checkSameOrigin(req({ host: 'anas.example.com', referer: 'https://evil.example/x' })).ok).toBe(false)
   })
 
+  it('accepts x-forwarded-host when a proxy presents a different Host', () => {
+    expect(checkSameOrigin(req({ host: 'internal.vercel.app', 'x-forwarded-host': 'anas.example.com', origin: 'https://anas.example.com' })).ok).toBe(true)
+    expect(checkSameOrigin(req({ host: 'internal.vercel.app', 'x-forwarded-host': 'anas.example.com, proxy.example', origin: 'https://anas.example.com' })).ok).toBe(true)
+    expect(checkSameOrigin(req({ host: 'internal.vercel.app', 'x-forwarded-host': 'anas.example.com', origin: 'https://evil.example' })).ok).toBe(false)
+  })
+
   it('rejects missing Origin+Referer unless Sec-Fetch-Site proves same-origin', () => {
     expect(checkSameOrigin(req({ host: 'anas.example.com' })).ok).toBe(false)
     expect(checkSameOrigin(req({ host: 'anas.example.com', 'sec-fetch-site': 'same-origin' })).ok).toBe(true)
@@ -71,5 +77,10 @@ describe('session reuse decision', () => {
     expect(shouldReuseSession({ uid: 'u2', username: 'b' }, 'u1')).toBe(false)
     expect(shouldReuseSession(null, 'u1')).toBe(false)
     expect(shouldReuseSession({}, 'u1')).toBe(false)
+    // Unknown Pi uid must never reuse an existing session (another person
+    // on the same device would inherit it).
+    expect(shouldReuseSession({ uid: 'u1' }, null)).toBe(false)
+    expect(shouldReuseSession({ uid: 'u1' }, undefined)).toBe(false)
+    expect(shouldReuseSession({ uid: 'u1' }, '')).toBe(false)
   })
 })

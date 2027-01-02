@@ -1,233 +1,103 @@
-"use client";
+'use client'
 
-import { useState } from "react";
-import { BottomNav } from "@/components/bottom-nav";
-import { products } from "@/lib/mock-data";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Heart,
-  Share2,
-  Star,
-  ShoppingCart,
-  Globe,
-  Video,
-  ChevronLeft,
-} from "lucide-react";
-import Image from "next/image";
-import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+// Real listing detail from /api/listings?id= (locked sunny design).
+// Buy creates a real order via POST /api/orders; paying it is the Testnet
+// payment batch, so no fake checkout is shown here.
+import { use, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { BottomNav } from '@/components/bottom-nav'
+import { PageShell, conditionLabel, type Listing } from '@/components/listing-card'
 
-export default function ProductDetailPage() {
-  const params = useParams() as { id?: string } | null;
-  const router = useRouter();
-  const [quantity, setQuantity] = useState(1);
-  const [selectedLanguage, setSelectedLanguage] = useState("ar");
-  const [selectedImage, setSelectedImage] = useState(0);
+export default function ProductPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params)
+  const [listing, setListing] = useState<Listing | null>(null)
+  const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
+  const [imgIdx, setImgIdx] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [ordered, setOrdered] = useState(false)
 
-  const id = params?.id;
-  const product = id ? products.find((p) => p.id === id) : undefined;
-  const inStock = !!product && product.quantity > 0;
-  const productViews = product?.reviews ?? 0;
+  useEffect(() => {
+    let alive = true
+    fetch(`/api/listings?id=${encodeURIComponent(id)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d) => { if (alive) { setListing(d.listing); setState('ready') } })
+      .catch(() => { if (alive) setState('missing') })
+    return () => { alive = false }
+  }, [id])
 
-  if (!product) {
-    return (
-      <div className="min-h-screen bg-background">
-        {/* Header is rendered globally in layout as a server component */}
-        <div className="container mx-auto px-4 py-16 text-center">
-          <h1 className="text-2xl font-bold mb-4">المنتج غير موجود</h1>
-          <Button onClick={() => router.push("/")}>العودة للرئيسية</Button>
-        </div>
-      </div>
-    );
+  async function buy() {
+    setBusy(true); setMsg('')
+    try {
+      const r = await fetch('/api/orders', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ listing_id: id }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (r.status === 401) throw new Error('لازم تسجل دخولك بـ Pi الأول عشان تشتري')
+      if (!r.ok) throw new Error(d?.error === 'cannot buy your own listing' ? 'ده إعلانك إنت، ما ينفعش تشتريه' : 'تعذّر إنشاء الطلب الآن، حاول مرة أخرى')
+      setOrdered(true)
+    } catch (err: any) { setMsg(err?.message || 'تعذّر إنشاء الطلب الآن') }
+    finally { setBusy(false) }
   }
 
-  const images: string[] = [product.image || "/placeholder.svg"];
+  if (state === 'loading') return <PageShell title="الإعلان"><p className="py-14 text-center font-semibold text-[#5b6b7c]">جارٍ تحميل الإعلان…</p><BottomNav /></PageShell>
+  if (state === 'missing' || !listing) return (
+    <PageShell title="الإعلان">
+      <div className="mt-4 rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-[#f6e3cf]">
+        <p className="text-5xl" aria-hidden>🛍️</p>
+        <p className="mt-3 text-lg font-extrabold">الإعلان ده مش موجود أو اتباع</p>
+        <Link href="/search" className="mt-4 inline-flex rounded-full bg-[#ff7a1a] px-6 py-3 font-bold text-white">تصفح الإعلانات</Link>
+      </div><BottomNav />
+    </PageShell>
+  )
 
+  const imgs = [...(listing.listing_media || [])].sort((a, b) => a.position - b.position).map((m) => m.url)
   return (
-    <div dir={selectedLanguage === "ar" ? "rtl" : "ltr"} className="min-h-screen bg-background pb-20 md:pb-0">
-      {/* Header is rendered globally in layout as a server component */}
-      <main className="container mx-auto px-4 py-4 max-w-6xl">
-        <Button variant="ghost" size="sm" className="mb-4" onClick={() => router.back()}>
-          <ChevronLeft className="h-4 w-4 mr-1" />
-          العودة
-        </Button>
-
-        <div className="grid md:grid-cols-2 gap-6 mb-6">
-          <div className="space-y-4">
-            <div className="relative aspect-square overflow-hidden rounded-lg bg-muted">
-              <Image src={images[selectedImage]} alt={product.name} fill className="object-cover" />
-              <Badge className="absolute top-4 left-4 capitalize">{product.condition}</Badge>
-            </div>
-
-            {images.length > 1 && (
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" onClick={() => setSelectedImage((i) => Math.max(0, i - 1))}>◀</Button>
-                <div className="flex gap-2 overflow-x-auto">
-                  {images.map((img, idx) => (
-                    <button key={idx} onClick={() => setSelectedImage(idx)} className={`h-12 w-12 rounded-md overflow-hidden border ${selectedImage === idx ? "ring-2 ring-primary" : ""}`}>
-                      <img src={img} alt={`${product.name} ${idx + 1}`} className="h-full w-full object-cover" />
-                    </button>
-                  ))}
-                </div>
-                <Button variant="ghost" size="icon" onClick={() => setSelectedImage((i) => Math.min(images.length - 1, i + 1))}>▶</Button>
-              </div>
-            )}
-
-            {product.video && (
-              <Card>
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-2 text-sm">
-                    <Video className="h-4 w-4 text-primary" />
-                    <span className="font-medium">يتوفر فيديو للمنتج</span>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
+    <PageShell title={listing.title}>
+      <div className="mt-4 grid gap-5 md:grid-cols-2">
+        <div>
+          <div className="relative aspect-[4/3] overflow-hidden rounded-3xl bg-gradient-to-br from-[#ffe9d2] to-[#d7f3f0] ring-1 ring-[#f6e3cf]">
+            {imgs[imgIdx] ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={imgs[imgIdx]} alt={listing.title} className="h-full w-full object-cover" />
+            ) : <span className="flex h-full items-center justify-center text-7xl font-extrabold text-[#ff7a1a]/60" aria-hidden>π</span>}
+            <span className="absolute start-3 top-3 rounded-full bg-[#0aa79b] px-3 py-1 text-xs font-extrabold text-white">{conditionLabel(listing.condition)}</span>
           </div>
-
-          <div className="space-y-6">
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold mb-2 text-balance">{product.name}</h1>
-              <div className="flex items-center gap-4 mb-4">
-                <div className="flex items-center gap-1">
-                  <Star className="h-4 w-4 fill-accent text-accent" />
-                  <span className="font-medium">{product.rating}</span>
-                  <span className="text-muted-foreground">({productViews} تقييم)</span>
-                </div>
-                <Badge variant="outline">{inStock ? "متوفر" : "غير متوفر"}</Badge>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" size="icon">
-                  <Heart className="h-4 w-4" />
-                </Button>
-                <Button variant="outline" size="icon">
-                  <Share2 className="h-4 w-4" />
-                </Button>
-                <Button variant="outline" size="icon" onClick={() => setSelectedLanguage(selectedLanguage === "en" ? "ar" : "en")}>
-                  <Globe className="h-4 w-4" />
-                </Button>
-              </div>
+          {imgs.length > 1 && (
+            <div className="mt-2 flex gap-2">
+              {imgs.map((u, i) => (
+                <button key={u + i} type="button" onClick={() => setImgIdx(i)} aria-label={`صورة ${i + 1}`}
+                  className={`h-16 w-20 overflow-hidden rounded-2xl ring-2 ${i === imgIdx ? 'ring-[#ff7a1a]' : 'ring-transparent'}`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={u} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
             </div>
-
-            <Card>
-              <CardContent className="p-6">
-                <div className="flex items-baseline gap-2 mb-4">
-                  <span className="text-3xl font-bold text-primary">{product.price}</span>
-                  <span className="text-xl font-medium text-primary">π</span>
-                  <span className="text-sm text-muted-foreground ml-2">عملة Pi</span>
-                </div>
-                <p className="text-sm text-muted-foreground">يباع بواسطة <span className="font-medium text-foreground">{String(product.seller?.name ?? '')}</span></p>
-              </CardContent>
-            </Card>
-
-            <div className="space-y-3">
-              <div className="flex items-center gap-4">
-                <span className="text-sm font-medium">الكمية:</span>
-                <div className="flex items-center gap-2">
-                  <Button variant="outline" size="icon" onClick={() => setQuantity(Math.max(1, quantity - 1))}>-</Button>
-                  <span className="w-12 text-center font-medium">{quantity}</span>
-                  <Button variant="outline" size="icon" onClick={() => setQuantity(quantity + 1)}>+</Button>
-                </div>
-              </div>
-
-              <Link href="/cart">
-                <Button className="w-full" size="lg">
-                  <ShoppingCart className="h-4 w-4 mr-2" /> أضف إلى السلة
-                </Button>
-              </Link>
-              <Button className="w-full" size="lg" variant="secondary">اشترِ الآن بـ Pi</Button>
-            </div>
-
-            <Card className="bg-primary/5 border-primary/20">
-              <CardContent className="p-4">
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="text-primary font-medium">✨ موصى به بواسطة الذكاء الاصطناعي</span>
-                  <span className="text-muted-foreground">بناءً على تفضيلاتك</span>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+          )}
         </div>
-
-        <Tabs defaultValue="description" className="w-full">
-          <TabsList className="w-full grid grid-cols-3">
-            <TabsTrigger value="description">الوصف</TabsTrigger>
-            <TabsTrigger value="seller">معلومات البائع</TabsTrigger>
-            <TabsTrigger value="reviews">التقييمات</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="description" className="mt-6">
-            <Card>
-              <CardContent className="p-6">
-                <h3 className="font-semibold mb-4">وصف المنتج</h3>
-                <p className="text-muted-foreground leading-relaxed">{product.description}</p>
-                <div className="mt-6 space-y-2">
-                  <div className="flex justify-between py-2 border-b">
-                    <span className="text-muted-foreground">الفئة</span>
-                    <span className="font-medium capitalize">{product.category}</span>
-                  </div>
-                  <div className="flex justify-between py-2 border-b">
-                    <span className="text-muted-foreground">الحالة</span>
-                    <span className="font-medium capitalize">{product.condition}</span>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <span className="text-muted-foreground">حالة المخزون</span>
-                    <span className="font-medium">{product.quantity > 0 ? 'متوفر' : 'غير متوفر'}</span>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="seller" className="mt-6">
-            <Card>
-              <CardContent className="p-6">
-                <div className="flex items-center gap-4 mb-6">
-                  <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center text-2xl font-bold text-primary">{product.seller.name.charAt(0)}</div>
-                  <div>
-                    <h3 className="font-semibold text-lg">{product.seller.name}</h3>
-                    <div className="flex items-center gap-1 text-sm">
-                      <Star className="h-3 w-3 fill-accent text-accent" />
-                      <span>{product.seller.rating} تقييم البائع</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="space-y-3 text-sm">
-                  <div className="flex justify-between"><span className="text-muted-foreground">المنتجات المدرجة</span><span className="font-medium">127</span></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">زمن الرد</span><span className="font-medium">خلال ساعتين</span></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">عضو منذ</span><span className="font-medium">Jan 2024</span></div>
-                </div>
-                <Button className="w-full mt-6" variant="outline">اتصل بالبائع</Button>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="reviews" className="mt-6">
-            <Card>
-              <CardContent className="p-6">
-                <h3 className="font-semibold mb-4">تقييمات العملاء</h3>
-                <div className="space-y-4">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="pb-4 border-b last:border-0">
-                      <div className="flex items-center gap-2 mb-2">
-                        <div className="flex">{[...Array(5)].map((_, j) => (<Star key={j} className="h-3 w-3 fill-accent text-accent" />))}</div>
-                        <span className="font-medium text-sm">منتج رائع!</span>
-                      </div>
-                      <p className="text-sm text-muted-foreground mb-2">جودة ممتازة وشحن سريع. موصى به بشدة!</p>
-                      <span className="text-xs text-muted-foreground">John D. • منذ يومين</span>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </main>
-
+        <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#f6e3cf]">
+          <p className="text-3xl font-extrabold text-[#ff7a1a]" dir="ltr">
+            π {Number(listing.price_pi).toLocaleString('en-US', { maximumFractionDigits: 7 })}
+          </p>
+          <p className="mt-1 text-sm font-bold text-[#5b6b7c]">سعر الإجماع المعروض: <span dir="ltr">1π = 314,159$</span></p>
+          {listing.city && <p className="mt-3 font-semibold">📍 {listing.city}</p>}
+          {listing.description && <p className="mt-3 whitespace-pre-wrap leading-relaxed text-[#33475e]">{listing.description}</p>}
+          {ordered ? (
+            <div className="mt-5 rounded-2xl bg-[#d7f3f0] px-4 py-3 font-bold text-[#075e56]">
+              اتعمل طلبك وحجزنا الإعلان ليك. خطوة الدفع بـ Pi جاية في مرحلة الدفع التجريبي، وطلبك ظاهر في السلة.
+              <Link href="/cart" className="mt-2 block font-extrabold text-[#0aa79b]">روح للسلة ←</Link>
+            </div>
+          ) : (
+            <button type="button" onClick={buy} disabled={busy}
+              className="mt-5 w-full rounded-full bg-[#ff7a1a] px-6 py-3.5 text-lg font-extrabold text-white disabled:opacity-60">
+              {busy ? 'جارٍ إنشاء الطلب…' : 'اشتري دلوقتي'}
+            </button>
+          )}
+          {msg && <p role="alert" className="mt-3 rounded-2xl bg-[#ffe0e6] px-4 py-3 font-bold text-[#8a1230]">{msg}</p>}
+        </div>
+      </div>
       <BottomNav />
-    </div>
-  );
+    </PageShell>
+  )
 }
