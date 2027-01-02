@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server'
 import { createSession } from '@/lib/pi-session'
 import { upsertUserRole } from '@/lib/db'
+import { sessionCookieForRequest } from '@/lib/session-cookie'
+import { checkSameOrigin } from '@/lib/csrf'
 
 export async function POST(req: Request) {
   // Tracked so a failure is logged server-side with its stage; the client
   // response stays generic and no token/user payload is logged.
   let stage = 'parse_request'
   try {
+  if (!checkSameOrigin(req).ok) return NextResponse.json({ error: 'forbidden origin' }, { status: 403 })
+
     const body = await req.json()
     const accessToken = body?.accessToken
     if (!accessToken) {
@@ -22,11 +26,7 @@ export async function POST(req: Request) {
 
       stage = 'mock_create_session'
       const sessionId = await createSession(user)
-      const maxAge = 60 * 60 * 24 * 7 // 7 days
-      const hostHeader = req.headers.get('host') || ''
-      const isLocalHost = hostHeader.includes('localhost') || hostHeader.includes('127.0.0.1')
-      const secureAttr = (process.env.NODE_ENV as string) === 'production' && !isLocalHost ? 'Secure; ' : ''
-      const cookie = `pi_sid=${sessionId}; Path=/; HttpOnly; SameSite=Lax; ${secureAttr}Max-Age=${maxAge}`
+      const cookie = sessionCookieForRequest(req, sessionId, 60 * 60 * 24 * 7)
       return NextResponse.json({ ok: true, user }, { headers: { 'Set-Cookie': cookie } })
     }
 
@@ -70,11 +70,7 @@ export async function POST(req: Request) {
     // Create server-side session and set httpOnly session id cookie (do not store raw token)
     stage = 'create_session'
     const sessionId = await createSession(user, 60 * 60 * 24 * 7, dbUser.id)
-    const maxAge = 60 * 60 * 24 * 7 // 7 days
-    const hostHeader = req.headers.get('host') || ''
-    const isLocalHost = hostHeader.includes('localhost') || hostHeader.includes('127.0.0.1')
-    const secureAttr = (process.env.NODE_ENV as string) === 'production' && !isLocalHost ? 'Secure; ' : ''
-    const cookie = `pi_sid=${sessionId}; Path=/; HttpOnly; SameSite=Lax; ${secureAttr}Max-Age=${maxAge}`
+    const cookie = sessionCookieForRequest(req, sessionId, 60 * 60 * 24 * 7)
 
     return NextResponse.json({ ok: true, user }, { headers: { 'Set-Cookie': cookie } })
   } catch (err) {

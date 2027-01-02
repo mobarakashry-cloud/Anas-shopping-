@@ -2,10 +2,12 @@ import { NextResponse } from 'next/server'
 import { dbRest, dbPatch, setListingStatus, getOrderListingIds } from '@/lib/db'
 import { requireDbUser } from '@/lib/require-user'
 import { canCancelOrder, canDeliverOrder, canConfirmOrder, canTransition } from '@/lib/market'
+import { checkSameOrigin } from '@/lib/csrf'
 
 // Every action is checked against who the caller is on this order. Cancel used to
 // have no ownership check at all, which let any signed-in user cancel any order.
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!checkSameOrigin(req).ok) return NextResponse.json({ error: 'forbidden origin' }, { status: 403 })
   const user: any = await requireDbUser()
   if (!user) return NextResponse.json({ error: 'login required' }, { status: 401 })
 

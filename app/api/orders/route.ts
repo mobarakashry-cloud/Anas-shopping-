@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server'
 import { dbRest, reserveListing, setListingStatus } from '@/lib/db'
 import { requireDbUser } from '@/lib/require-user'
+import { checkSameOrigin, logOriginRejection } from '@/lib/csrf'
 
 // Creates one order for one listing. The listing is reserved with a conditional
 // update first, so two buyers can never both hold an order on the same item.
 export async function POST(req: Request) {
+  const origin = checkSameOrigin(req)
+  if (!origin.ok) { logOriginRejection(origin, 'POST /api/orders'); return NextResponse.json({ error: 'forbidden origin' }, { status: 403 }) }
   const user: any = await requireDbUser()
   if (!user) return NextResponse.json({ error: 'login required' }, { status: 401 })
 
@@ -73,4 +76,15 @@ export async function POST(req: Request) {
     } catch {}
     return NextResponse.json({ error: 'order could not be created' }, { status: 500 })
   }
+}
+
+// Buyer's own orders (cart page). Real rows only; payment itself is the
+// next batch, so awaiting_payment orders are shown honestly as unpaid.
+export async function GET() {
+  const user: any = await requireDbUser()
+  if (!user) return NextResponse.json({ error: 'login required' }, { status: 401 })
+  const orders = await dbRest(
+    `orders?buyer_id=eq.${user.id}&select=id,status,total_pi,created_at,order_items(listing_id,title_snapshot,unit_price_pi,quantity)&order=created_at.desc&limit=50`,
+  )
+  return NextResponse.json({ orders: orders || [] })
 }

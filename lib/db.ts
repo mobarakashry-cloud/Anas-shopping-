@@ -75,3 +75,17 @@ export async function getOrderListingIds(orderId: string): Promise<string[]> {
   const rows = await dbRest(`order_items?order_id=eq.${encodeURIComponent(orderId)}&select=listing_id`)
   return (rows || []).map((r: any) => String(r.listing_id)).filter(Boolean)
 }
+
+// Exact row count via PostgREST HEAD + Prefer: count=exact (Content-Range).
+// Returns null when the DB is not configured or the count cannot be read, so
+// callers can show an honest empty state instead of a fake zero.
+export async function dbCount(path: string): Promise<number | null> {
+  if (!dbConfigured()) return null
+  try {
+    const res = await fetch(`${url()}/rest/v1/${path}`, { method: 'HEAD', headers: { ...supabaseAuthHeaders(key()), Prefer: 'count=exact' } })
+    if (!res.ok) return null
+    const range = res.headers.get('content-range') || ''
+    const total = Number(range.split('/')[1])
+    return Number.isFinite(total) ? total : null
+  } catch { return null }
+}

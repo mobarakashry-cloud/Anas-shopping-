@@ -1,206 +1,79 @@
-'use client';
+'use client'
 
-import { useState } from 'react';
-import { BottomNav } from '@/components/bottom-nav';
-import { products } from '@/lib/mock-data';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Trash2, Plus, Minus, ShoppingBag } from 'lucide-react';
-import Image from 'next/image';
-import Link from 'next/link';
+// Buyer's real orders from GET /api/orders (locked sunny design).
+// No fake cart items or checkout: unpaid orders say so honestly until
+// the Testnet payment batch lands.
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { BottomNav } from '@/components/bottom-nav'
+import { PageShell } from '@/components/listing-card'
 
-interface CartItem {
-  product: typeof products[0];
-  quantity: number;
+type Order = {
+  id: string; status: string; total_pi: number | string; created_at?: string
+  order_items?: { listing_id: string; title_snapshot: string; unit_price_pi: number | string; quantity: number }[]
+}
+
+const STATUS: Record<string, string> = {
+  awaiting_payment: 'في انتظار الدفع', paid: 'مدفوع', accepted: 'البائع قبل الطلب',
+  shipped: 'اتشحن', delivered: 'اتسلّم', completed: 'مكتمل', cancelled: 'ملغي',
+  disputed: 'في نزاع', resolved: 'اتحل النزاع', placed: 'اتعمل',
 }
 
 export default function CartPage() {
-  const [cartItems, setCartItems] = useState<CartItem[]>([
-    { product: products[0], quantity: 1 },
-    { product: products[1], quantity: 2 },
-  ]);
+  const [orders, setOrders] = useState<Order[] | null>(null)
+  const [needLogin, setNeedLogin] = useState(false)
+  const [error, setError] = useState(false)
 
-  const updateQuantity = (id: string, delta: number) => {
-    setCartItems((items) =>
-      items
-        .map((item) =>
-          item.product.id === id
-            ? { ...item, quantity: Math.max(0, item.quantity + delta) }
-            : item
-        )
-        .filter((item) => item.quantity > 0)
-    );
-  };
-
-  const removeItem = (id: string) => {
-    setCartItems((items) => items.filter((item) => item.product.id !== id));
-  };
-
-  const subtotal = cartItems.reduce(
-    (sum, item) => sum + item.product.price * item.quantity,
-    0
-  );
-  const shipping = subtotal > 100 ? 0 : 5;
-  const total = subtotal + shipping;
+  useEffect(() => {
+    let alive = true
+    fetch('/api/orders')
+      .then(async (r) => {
+        if (r.status === 401) { if (alive) { setNeedLogin(true); setOrders([]) } return }
+        if (!r.ok) throw new Error(String(r.status))
+        const d = await r.json()
+        if (alive) setOrders(Array.isArray(d?.orders) ? d.orders : [])
+      })
+      .catch(() => { if (alive) { setOrders([]); setError(true) } })
+    return () => { alive = false }
+  }, [])
 
   return (
-    <div dir="rtl" className="min-h-screen bg-background pb-20 md:pb-0">
-
-      <main className="container mx-auto px-4 py-6 max-w-6xl">
-        <h1 className="text-2xl md:text-3xl font-bold mb-6">سلة التسوق</h1>
-
-        {cartItems.length === 0 ? (
-          <Card className="text-center py-16">
-            <CardContent>
-              <ShoppingBag className="h-16 w-16 mx-auto mb-4 text-muted-foreground" />
-              <h2 className="text-xl font-semibold mb-2">سلة التسوق فارغة</h2>
-              <p className="text-muted-foreground mb-6">ابدأ بإضافة منتجات إلى السلة</p>
-              <Link href="/">
-                <Button>تابع التسوق</Button>
-              </Link>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid md:grid-cols-3 gap-6">
-            {/* Cart Items */}
-            <div className="md:col-span-2 space-y-4">
-              {cartItems.map((item) => (
-                <Card key={item.product.id}>
-                  <CardContent className="p-4">
-                    <div className="flex gap-4">
-                      <div className="relative h-24 w-24 flex-shrink-0 overflow-hidden rounded-lg bg-muted">
-                        <Image
-                          src={item.product.image || "/placeholder.svg"}
-                          alt={item.product.name}
-                          fill
-                          className="object-cover"
-                        />
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <Link href={`/product/${item.product.id}`}>
-                          <h3 className="font-semibold mb-1 hover:text-primary transition-colors line-clamp-2">
-                            {item.product.name}
-                          </h3>
-                        </Link>
-                        <p className="text-sm text-muted-foreground mb-2">
-                          by {String(item.product.seller?.name ?? item.product.seller)}
-                        </p>
-                        <div className="flex items-center justify-between">
-                          <p className="text-lg font-bold text-primary">
-                            {item.product.price} π
-                          </p>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              className="h-8 w-8"
-                              onClick={() => updateQuantity(item.product.id, -1)}
-                            >
-                              <Minus className="h-3 w-3" />
-                            </Button>
-                            <span className="w-8 text-center font-medium">
-                              {item.quantity}
-                            </span>
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              className="h-8 w-8"
-                              onClick={() => updateQuantity(item.product.id, 1)}
-                            >
-                              <Plus className="h-3 w-3" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-destructive hover:text-destructive"
-                              onClick={() => removeItem(item.product.id)}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+    <PageShell title="السلة وطلباتي">
+      {orders === null ? (
+        <p className="py-14 text-center font-semibold text-[#5b6b7c]">جارٍ تحميل طلباتك…</p>
+      ) : orders.length === 0 ? (
+        <div className="mt-4 rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-[#f6e3cf]">
+          <p className="text-5xl" aria-hidden>🛒</p>
+          <p className="mt-3 text-lg font-extrabold">
+            {needLogin ? 'سجل دخولك بـ Pi عشان تشوف طلباتك' : error ? 'تعذّر تحميل طلباتك الآن' : 'لسه مفيش طلبات'}
+          </p>
+          <p className="mt-1 text-[#5b6b7c]">{error ? 'حدّث الصفحة وحاول مرة أخرى.' : 'لما تشتري إعلان حقيقي هيظهر طلبك هنا.'}</p>
+          <Link href="/search" className="mt-4 inline-flex rounded-full bg-[#ff7a1a] px-6 py-3 font-bold text-white">تصفح الإعلانات</Link>
+        </div>
+      ) : (
+        <div className="mt-4 grid gap-3">
+          {orders.map((o) => (
+            <article key={o.id} className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-[#f6e3cf]">
+              {(o.order_items || []).map((it, i) => (
+                <p key={i} className="font-bold">{it.title_snapshot}</p>
               ))}
-
-              <Link href="/">
-                <Button variant="outline" className="w-full">
-                  Continue Shopping
-                </Button>
-              </Link>
-            </div>
-
-            {/* Order Summary */}
-            <div className="md:col-span-1">
-              <Card className="sticky top-20">
-                <CardHeader>
-                  <CardTitle>ملخص الطلب</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">المجموع الفرعي</span>
-                      <span className="font-medium">{subtotal.toFixed(2)} π</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">تكلفة الشحن</span>
-                      <span className="font-medium">
-                        {shipping === 0 ? 'مجاني' : `${shipping.toFixed(2)} π`}
-                      </span>
-                    </div>
-                    {subtotal < 100 && (
-                      <p className="text-xs text-muted-foreground">
-                        أضف {(100 - subtotal).toFixed(2)} π أخرى للحصول على شحن مجاني
-                      </p>
-                    )}
-                    <div className="border-t pt-2 flex justify-between font-semibold text-lg">
-                      <span>الإجمالي</span>
-                      <span className="text-primary">{total.toFixed(2)} π</span>
-                    </div>
-                  </div>
-
-                  <Button className="w-full" size="lg">
-                    الدفع عبر Pi
-                  </Button>
-
-                  <div className="text-center">
-                    <p className="text-xs text-muted-foreground">
-                      Secure payment via Pi Network
-                    </p>
-                  </div>
-
-                  {/* Promo Code */}
-                  <div className="border-t pt-4">
-                    <details className="group">
-                        <summary className="text-sm font-medium cursor-pointer flex justify-between items-center">
-                          هل لديك رمز خصم؟
-                          <span className="group-open:rotate-180 transition-transform">
-                            ▼
-                          </span>
-                        </summary>
-                      <div className="mt-3 space-y-2">
-                        <input
-                          type="text"
-                          placeholder="أدخل الرمز"
-                          className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                        />
-                        <Button variant="outline" size="sm" className="w-full">
-                          Apply
-                        </Button>
-                      </div>
-                    </details>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-        )}
-      </main>
-
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className={`rounded-full px-3 py-1 text-xs font-extrabold text-white ${o.status === 'awaiting_payment' ? 'bg-[#ff7a1a]' : 'bg-[#0aa79b]'}`}>
+                  {STATUS[o.status] || o.status}
+                </span>
+                <span className="font-extrabold text-[#ff7a1a]" dir="ltr">
+                  π {Number(o.total_pi).toLocaleString('en-US', { maximumFractionDigits: 7 })}
+                </span>
+                {o.created_at && <span className="text-sm text-[#5b6b7c]">{new Date(o.created_at).toLocaleDateString('ar-EG')}</span>}
+              </div>
+              {o.status === 'awaiting_payment' && (
+                <p className="mt-2 text-sm font-semibold text-[#5b6b7c]">الإعلان محجوز ليك، وخطوة الدفع بـ Pi جاية في مرحلة الدفع التجريبي.</p>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
       <BottomNav />
-    </div>
-  );
+    </PageShell>
+  )
 }

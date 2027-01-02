@@ -18,12 +18,8 @@ export default function AdminDashboardClient({ user }: { user?: any }) {
     { label: 'Active Orders', value: '0', change: 'بيانات تجريبية', icon: ShoppingBag },
   ]
 
-  const recentOrders = [
-    { id: '#12345', customer: 'John Doe', amount: 'π 1,299', status: 'pending' },
-    { id: '#12344', customer: 'Jane Smith', amount: 'π 89', status: 'completed' },
-    { id: '#12343', customer: 'Bob Wilson', amount: 'π 249', status: 'processing' },
-    { id: '#12342', customer: 'Alice Brown', amount: 'π 18,500', status: 'completed' },
-  ]
+  // No fake orders: real orders load from the API in a later batch.
+  const recentOrders: { id: string; customer: string; amount: string; status: string }[] = []
 
   const complaints = [
     { id: 1, user: 'User123', issue: 'Product not as described', status: 'pending' },
@@ -118,6 +114,7 @@ export default function AdminDashboardClient({ user }: { user?: any }) {
             <Card className="p-4 space-y-4">
               <div className="flex items-center justify-between"><h2 className="font-semibold">Recent Orders</h2><Button variant="ghost" size="sm">View All</Button></div>
               <div className="space-y-2">
+                {recentOrders.length === 0 && <p className="p-3 text-sm text-muted-foreground">لا توجد طلبات بعد</p>}
                 {recentOrders.map((order) => (
                   <div key={order.id} className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
                     <div className="space-y-1"><p className="font-medium text-sm">{order.id}</p><p className="text-xs text-muted-foreground">{order.customer}</p></div>
