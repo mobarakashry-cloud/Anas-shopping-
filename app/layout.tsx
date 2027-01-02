@@ -5,8 +5,8 @@ import HeaderServer from "@/components/header.server";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Made with App Studio",
-  description: "Pi Network app",
+  title: "Anas Shopping | تسوق أنس",
+  description: "سوق عربي للشراء والبيع بعملة Pi",
     generator: 'v0.app'
 };
 

@@ -8,7 +8,7 @@
 
 :root {
   /* Updated color scheme for shopping marketplace with vibrant teal primary */
-  --background: oklch(0.99 0.005 120);
+  --background: oklch(0.975 0.02 80); /* warm cream, locked sunny-market design */
   --foreground: oklch(0.15 0.01 240);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.15 0.01 240);

@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server'
 import { dbRest, reserveListing, setListingStatus } from '@/lib/db'
 import { requireDbUser } from '@/lib/require-user'
+import { checkSameOrigin } from '@/lib/csrf'
 
 // Creates one order for one listing. The listing is reserved with a conditional
 // update first, so two buyers can never both hold an order on the same item.
 export async function POST(req: Request) {
+  if (!checkSameOrigin(req).ok) return NextResponse.json({ error: 'forbidden origin' }, { status: 403 })
   const user: any = await requireDbUser()
   if (!user) return NextResponse.json({ error: 'login required' }, { status: 401 })
 

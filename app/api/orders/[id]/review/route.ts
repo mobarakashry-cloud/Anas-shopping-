@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server'
 import { dbRest } from '@/lib/db'
 import { requireDbUser } from '@/lib/require-user'
 import { validateReview } from '@/lib/market'
+import { checkSameOrigin } from '@/lib/csrf'
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!checkSameOrigin(req).ok) return NextResponse.json({ error: 'forbidden origin' }, { status: 403 })
   const user: any = await requireDbUser()
   if (!user) return NextResponse.json({ error: 'login required' }, { status: 401 })
 

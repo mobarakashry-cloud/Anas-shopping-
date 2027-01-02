@@ -11,6 +11,8 @@ import React, {
 import { PI_NETWORK_CONFIG, BACKEND_URLS } from "@/lib/system-config";
 import { api, setApiAuthToken } from "@/lib/api";
 import { settleQueueAction } from "@/lib/market";
+import { shouldReuseSession } from "@/lib/session-reuse";
+import { useRouter } from "next/navigation";
 
 export type LoginDTO = {
   id: string;
@@ -78,6 +80,7 @@ const loadPiSDK = (): Promise<void> => {
 };
 
 export function PiAuthProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authMessage, setAuthMessage] = useState("Initializing Pi Network...");
   const [piAccessToken, setPiAccessToken] = useState<string | null>(null);
@@ -132,21 +135,42 @@ export function PiAuthProvider({ children }: { children: ReactNode }) {
 
   const authenticateAndLogin = async (): Promise<void> => {
     setAuthMessage("Authenticating with Pi Network...");
+    // Pi.authenticate still runs every load: it is the only moment Pi reports
+    // an incomplete payment, and skipping it would strand that payment.
     const piAuthResult = await window.Pi.authenticate(["username"], onIncompletePaymentFound);
-
-    setAuthMessage("Logging in to backend...");
-    const loginRes = await api.post<LoginDTO>(BACKEND_URLS.LOGIN, {
-      accessToken: piAuthResult.accessToken,
-    });
 
     if (piAuthResult?.accessToken) {
       setPiAccessToken(piAuthResult.accessToken);
       setApiAuthToken(piAuthResult.accessToken);
     }
 
-    const u:any=(loginRes.data as any)?.user ?? loginRes.data; setUserData({id:String(u?.uid??u?.id??""),username:String(u?.username??""),credits_balance:0,terms_accepted:false});
+    // Reuse the existing server session when it already belongs to this Pi
+    // user instead of POSTing a fresh login (a new DB session row) on every
+    // page load.
+    setAuthMessage("Checking existing session...");
+    let meUser: any = null;
+    try {
+      const meRes = await fetch("/api/auth/me");
+      if (meRes.ok) meUser = (await meRes.json().catch(() => null))?.user ?? null;
+    } catch {
+      meUser = null;
+    }
+
+    if (shouldReuseSession(meUser, piAuthResult?.user?.uid)) {
+      setUserData({id:String(meUser?.uid??meUser?.id??""),username:String(meUser?.username??""),credits_balance:0,terms_accepted:false});
+    } else {
+      setAuthMessage("Logging in to backend...");
+      const loginRes = await api.post<LoginDTO>(BACKEND_URLS.LOGIN, {
+        accessToken: piAuthResult.accessToken,
+      });
+      const u:any=(loginRes.data as any)?.user ?? loginRes.data; setUserData({id:String(u?.uid??u?.id??""),username:String(u?.username??""),credits_balance:0,terms_accepted:false});
+    }
 
     await settleIncompletePayments();
+    // The server header was rendered before the session cookie existed (or
+    // before it could be read in the iframe); refresh so it shows the
+    // username instead of "تسجيل الدخول".
+    router.refresh();
   };
 
   const initializePiAndAuthenticate = async () => {
