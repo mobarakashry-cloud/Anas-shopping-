@@ -91,7 +91,7 @@ export function validateReview(b: any) {
 // metadata: { order_id } at creation, or settlement cannot know which order
 // an interrupted payment belongs to and must refuse it.
 export type SettleDecision =
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; code: string; terminal: true }
   | {
       ok: true
       needsApprove: boolean
@@ -103,17 +103,17 @@ export type SettleDecision =
 
 export function settleDecision(payment: any, order: any, user: any): SettleDecision {
   if (!order || !user || order.buyer_id !== user.id) {
-    return { ok: false, status: 403, error: 'only the buyer can settle this payment' }
+    return { ok: false, status: 403, error: 'only the buyer can settle this payment', code: 'wrong_buyer', terminal: true }
   }
   if (payment?.user_uid && user.pi_uid && String(payment.user_uid) !== String(user.pi_uid)) {
-    return { ok: false, status: 403, error: 'payment belongs to another user' }
+    return { ok: false, status: 403, error: 'payment belongs to another user', code: 'wrong_pi_user', terminal: true }
   }
   if (!sameAmount(payment?.amount, order.total_pi)) {
-    return { ok: false, status: 409, error: 'amount mismatch' }
+    return { ok: false, status: 409, error: 'amount mismatch', code: 'amount_mismatch', terminal: true }
   }
   const st = payment?.status || {}
   if (st.cancelled || st.user_cancelled) {
-    return { ok: false, status: 409, error: 'payment cancelled' }
+    return { ok: false, status: 409, error: 'payment cancelled', code: 'payment_cancelled', terminal: true }
   }
   const alreadyCompleted = Boolean(st.developer_completed && st.transaction_verified)
   const txid = payment?.transaction?.txid ? String(payment.transaction.txid) : null
@@ -128,4 +128,42 @@ export function settleDecision(payment: any, order: any, user: any): SettleDecis
     alreadyCompleted,
     txid,
   }
+}
+
+// Client queue rule for onIncompletePaymentFound retries. Terminal means
+// retrying at the next login cannot change the answer (cancelled, wrong
+// buyer/user, amount mismatch, no order metadata, unknown order/payment):
+// drop it, or it is retried every login forever. Pending (approved but
+// unsigned) and transient failures (5xx/network/Pi or DB hiccup) stay
+// queued. Anything ambiguous stays queued too — dropping a payment we
+// are unsure about is how money gets lost.
+export const TERMINAL_SETTLE_CODES = [
+  'payment_cancelled',
+  'no_order_metadata',
+  'unknown_order',
+  'unknown_payment',
+  'amount_mismatch',
+  'wrong_buyer',
+  'wrong_pi_user',
+  'payment_bound_to_another_order',
+  'order_cancelled',
+  'payment_id_required',
+]
+
+export type SettleQueueAction =
+  | { action: 'drop'; outcome: 'done' | 'terminal' }
+  | { action: 'retain'; outcome: 'pending' | 'retry' }
+
+export function settleQueueAction(status: number, body: any): SettleQueueAction {
+  if (body?.terminal === true || TERMINAL_SETTLE_CODES.includes(body?.code)) {
+    return { action: 'drop', outcome: 'terminal' }
+  }
+  if (status >= 200 && status < 300 && body?.ok === true) {
+    return { action: 'drop', outcome: 'done' }
+  }
+  if (status === 202 || body?.pending === true) {
+    return { action: 'retain', outcome: 'pending' }
+  }
+  // 5xx, 401/429, network-shaped or otherwise ambiguous: retain.
+  return { action: 'retain', outcome: 'retry' }
 }

@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { PI_NETWORK_CONFIG, BACKEND_URLS } from "@/lib/system-config";
 import { api, setApiAuthToken } from "@/lib/api";
+import { settleQueueAction } from "@/lib/market";
 
 export type LoginDTO = {
   id: string;
@@ -97,7 +98,7 @@ export function PiAuthProvider({ children }: { children: ReactNode }) {
   };
 
   const settleIncompletePayments = async (): Promise<void> => {
-    // Snapshot: pending/failed payments go back into the ref for the next
+    // Snapshot: pending/transient payments go back into the ref for the next
     // login retry instead of being dropped or looping forever here.
     const queued = incompletePayments.current;
     incompletePayments.current = [];
@@ -111,9 +112,16 @@ export function PiAuthProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify({ paymentId: payment.identifier }),
         });
         const body: any = await res.json().catch(() => null);
-        if (!res.ok || body?.pending) {
+        const queue = settleQueueAction(res.status, body);
+        if (queue.action === "retain") {
+          // Pending (unsigned) or transient failure: retry next login.
           console.error("Incomplete Pi payment not settled yet, will retry on next login");
           incompletePayments.current.push(payment);
+        } else if (queue.outcome === "terminal") {
+          // Terminal (cancelled, wrong buyer, amount mismatch, ...):
+          // retrying cannot change the answer, so drop it instead of
+          // retrying every login forever.
+          console.error("Incomplete Pi payment is terminal, dropping from queue:", body?.code || res.status);
         }
       } catch (err) {
         console.error("Failed to settle incomplete Pi payment, will retry on next login", err);

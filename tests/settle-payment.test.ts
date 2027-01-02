@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { settleDecision } from '../lib/market'
+import { settleDecision, settleQueueAction } from '../lib/market'
 
 const user = { id: 'buyer-1', pi_uid: 'pi-uid-1' }
 const order = { id: 'order-1', buyer_id: 'buyer-1', total_pi: '2.5000000', status: 'awaiting_payment' }
@@ -59,7 +59,25 @@ describe('incomplete payment settlement decision', () => {
     expect(settleDecision(payment(st), order, { ...user, id: 'buyer-2' })).toMatchObject({ ok: false, status: 403 })
     expect(settleDecision(payment(st, { user_uid: 'pi-uid-2' }), order, user)).toMatchObject({ ok: false, status: 403 })
     expect(settleDecision(payment(st, { amount: 3 }), order, user)).toMatchObject({ ok: false, status: 409 })
-    expect(settleDecision(payment({ ...st, user_cancelled: true }), order, user)).toMatchObject({ ok: false, status: 409 })
+    expect(settleDecision(payment({ ...st, user_cancelled: true }), order, user)).toMatchObject({ ok: false, status: 409, code: 'payment_cancelled', terminal: true })
+  })
+
+  it('queue: terminal dropped, pending and transient retained, completed dropped', () => {
+    // Terminal: retrying next login cannot change the answer.
+    expect(settleQueueAction(409, { code: 'payment_cancelled', terminal: true })).toEqual({ action: 'drop', outcome: 'terminal' })
+    expect(settleQueueAction(409, { code: 'no_order_metadata', terminal: true })).toEqual({ action: 'drop', outcome: 'terminal' })
+    expect(settleQueueAction(403, { code: 'wrong_buyer', terminal: true })).toEqual({ action: 'drop', outcome: 'terminal' })
+    expect(settleQueueAction(409, { code: 'amount_mismatch' })).toEqual({ action: 'drop', outcome: 'terminal' })
+    // Pending unsigned: retain for next login.
+    expect(settleQueueAction(202, { pending: true, code: 'awaiting_transaction' })).toEqual({ action: 'retain', outcome: 'pending' })
+    // Transient / ambiguous: retain, never drop on uncertainty.
+    expect(settleQueueAction(502, { code: 'pi_lookup_failed', retryable: true })).toEqual({ action: 'retain', outcome: 'retry' })
+    expect(settleQueueAction(500, { code: 'settlement_failed', retryable: true })).toEqual({ action: 'retain', outcome: 'retry' })
+    expect(settleQueueAction(401, { code: 'login_required', retryable: true })).toEqual({ action: 'retain', outcome: 'retry' })
+    expect(settleQueueAction(0, null)).toEqual({ action: 'retain', outcome: 'retry' })
+    // Completed / already settled: drop as done.
+    expect(settleQueueAction(200, { ok: true, code: 'settled' })).toEqual({ action: 'drop', outcome: 'done' })
+    expect(settleQueueAction(200, { ok: true, already: true, code: 'already_settled' })).toEqual({ action: 'drop', outcome: 'done' })
   })
 
   it('settle route reads metadata.order_id and client sends paymentId only', () => {
@@ -71,5 +89,8 @@ describe('incomplete payment settlement decision', () => {
     expect(ctx).toContain('/api/payments/settle')
     expect(ctx).not.toContain('/api/payments/complete')
     expect(ctx).toContain('useRef')
+    expect(ctx).toContain('settleQueueAction')
+    expect(handler).toContain('terminal: true')
+    expect(handler).toContain('retryable: true')
   })
 })

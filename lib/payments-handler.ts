@@ -149,44 +149,48 @@ export async function handleSettle(req: Request) {
   let stage = 'auth'
   try {
     const user: any = await requireDbUser()
-    if (!user) return json({ error: 'login required' }, 401)
+    if (!user) return json({ error: 'login required', code: 'login_required', retryable: true }, 401)
 
     const body: any = await req.json().catch(() => ({}))
     const piPaymentId = String(body?.paymentId || '')
-    if (!piPaymentId) return json({ error: 'paymentId required' }, 400)
+    if (!piPaymentId) return json({ error: 'paymentId required', code: 'payment_id_required', terminal: true }, 400)
     // Any client-sent txid/order_id is ignored on purpose.
 
     stage = 'pi_lookup'
     const check = await piApi(`/payments/${piPaymentId}`)
     await logPaymentEvent(piPaymentId, 'verify', check.body)
-    if (!check.ok) return json({ error: 'pi payment lookup failed' }, 502)
+    if (!check.ok) return check.status === 404
+      ? json({ error: 'unknown payment', code: 'unknown_payment', terminal: true }, 409)
+      : json({ error: 'pi payment lookup failed', code: 'pi_lookup_failed', retryable: true }, 502)
     const piPayment = check.body
 
     // createPayment contract (batch 3 UI): metadata { order_id } at
     // creation. Without it the server cannot bind this payment to an
     // order, and guessing is how money gets lost.
     const orderId = String(piPayment?.metadata?.order_id || '')
-    if (!orderId) return json({ error: 'payment has no order metadata' }, 409)
+    if (!orderId) return json({ error: 'payment has no order metadata', code: 'no_order_metadata', terminal: true }, 409)
 
     stage = 'order_lookup'
     const order: any = await orderById(orderId)
-    if (!order) return json({ error: 'unknown order for this payment' }, 409)
+    if (!order) return json({ error: 'unknown order for this payment', code: 'unknown_order', terminal: true }, 409)
 
     const decision = settleDecision(piPayment, order, user)
-    if (!decision.ok) return json({ error: decision.error }, decision.status)
+    if (!decision.ok) return json({ error: decision.error, code: decision.code, terminal: true }, decision.status)
 
     const existing: any = await paymentByPiId(piPaymentId)
     if (existing && existing.order_id !== order.id) {
-      return json({ error: 'payment already bound to another order' }, 409)
+      return json({ error: 'payment already bound to another order', code: 'payment_bound_to_another_order', terminal: true }, 409)
     }
     if (existing && !sameAmount(existing.amount_pi, order.total_pi)) {
-      return json({ error: 'amount mismatch' }, 409)
+      return json({ error: 'amount mismatch', code: 'amount_mismatch', terminal: true }, 409)
     }
     if (order.status === 'paid' && existing?.status === 'completed') {
-      return json({ ok: true, already: true })
+      return json({ ok: true, already: true, code: 'already_settled', state: 'settled' })
     }
     if (order.status !== 'awaiting_payment' && order.status !== 'paid') {
-      return json({ error: `order is ${order.status}` }, 409)
+      return order.status === 'cancelled'
+        ? json({ error: 'order is cancelled', code: 'order_cancelled', terminal: true }, 409)
+        : json({ error: `order is ${order.status}`, code: 'order_not_payable', retryable: true }, 409)
     }
 
     const writeRow = async (status: string) => {
@@ -211,7 +215,7 @@ export async function handleSettle(req: Request) {
         body: JSON.stringify({}),
       })
       await logPaymentEvent(piPaymentId, 'approve', res.body)
-      if (!res.ok) return json({ error: 'pi approve failed' }, 502)
+      if (!res.ok) return json({ error: 'pi approve failed', code: 'pi_approve_failed', retryable: true }, 502)
     }
     stage = 'write_payment_row'
     let payment: any = existing?.status === 'completed' ? existing : await writeRow('approved')
@@ -220,7 +224,7 @@ export async function handleSettle(req: Request) {
       // Approved (or already was) but no verified transaction yet: the
       // user interrupted before signing. Keep the order unpaid; Pi will
       // report the payment again at next login and settlement retries.
-      return json({ ok: false, pending: true, state: 'awaiting_transaction' }, 202)
+      return json({ ok: false, pending: true, retryable: true, code: 'awaiting_transaction', state: 'awaiting_transaction' }, 202)
     }
 
     if (!decision.alreadyCompleted) {
@@ -230,15 +234,15 @@ export async function handleSettle(req: Request) {
         body: JSON.stringify({ txid: decision.txid }),
       })
       await logPaymentEvent(piPaymentId, 'complete', res.body, payment?.id)
-      if (!res.ok) return json({ error: 'pi complete failed' }, 502)
+      if (!res.ok) return json({ error: 'pi complete failed', code: 'pi_complete_failed', retryable: true }, 502)
 
       stage = 'pi_verify'
       const verify = await piApi(`/payments/${piPaymentId}`)
       await logPaymentEvent(piPaymentId, 'verify', verify.body, payment?.id)
-      if (!verify.ok) return json({ error: 'pi verify failed' }, 502)
+      if (!verify.ok) return json({ error: 'pi verify failed', code: 'pi_verify_failed', retryable: true }, 502)
       const done = Boolean(verify.body?.status?.developer_completed || verify.body?.status?.transaction_verified)
-      if (!done) return json({ ok: false, pending: true, state: 'awaiting_transaction' }, 202)
-      if (!sameAmount(verify.body?.amount, order.total_pi)) return json({ error: 'amount mismatch' }, 409)
+      if (!done) return json({ ok: false, pending: true, retryable: true, code: 'awaiting_transaction', state: 'awaiting_transaction' }, 202)
+      if (!sameAmount(verify.body?.amount, order.total_pi)) return json({ error: 'amount mismatch', code: 'amount_mismatch', terminal: true }, 409)
       piPayment.transaction = verify.body?.transaction || piPayment.transaction
     }
 
@@ -270,9 +274,9 @@ export async function handleSettle(req: Request) {
         })
       }
     }
-    return json({ ok: true })
+    return json({ ok: true, code: 'settled', state: 'settled' })
   } catch (err) {
     console.error('payments/settle failed', { stage, err: String(err) })
-    return json({ error: 'settlement failed' }, 500)
+    return json({ error: 'settlement failed', code: 'settlement_failed', retryable: true }, 500)
   }
 }
